@@ -449,7 +449,15 @@ def revertir_cambio_segmento(
             elif campo == "activo" and c.get("antes") is not None:
                 seg.activo = bool(c["antes"])
 
-    seg.save()
+    try:
+        with transaction.atomic():
+            seg.save()
+    except IntegrityError as exc:
+        raise ErrorNegocio(
+            f"El proyecto del Shell «{seg.codigo_shell}» ya está vinculado a otro número de proyecto.",
+            "proyecto-shell-ya-vinculado",
+            409,
+        ) from exc
     despues = capturar_estado(seg, CAMPOS_SEGMENTO)
     cambios_rev = calcular_cambios(antes, despues, etiquetas=ETIQUETAS_CAMPOS)
     if cambios_rev:

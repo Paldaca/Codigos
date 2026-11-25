@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from django.db import models
+from django.db.models import Q
+from django.db.models.functions import Upper
 
 from cereipo_sso.aislamiento import ModeloDeOrganizacion
 
@@ -60,6 +62,12 @@ class CatalogoSegmento(ModeloDeOrganizacion):
             models.UniqueConstraint(
                 fields=["organizacion_id", "tipo", "codigo"],
                 name="codigos_segmento_unico_por_org",
+            ),
+            models.UniqueConstraint(
+                "organizacion_id",
+                Upper("codigo_shell"),
+                condition=Q(tipo="proyecto", activo=True) & ~Q(codigo_shell=""),
+                name="codigos_proyecto_shell_unico",
             ),
         ]
         indexes = [

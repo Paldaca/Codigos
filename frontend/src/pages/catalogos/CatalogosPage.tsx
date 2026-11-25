@@ -604,6 +604,7 @@ export function CatalogosPage({ alAbrirAyuda }: { alAbrirAyuda?: () => void }) {
                   setTipoActivo(t)
                   setEditandoId(null)
                   setBusqueda('')
+                  setNuevoShell('')
                 }}
               >
                 {METADATOS_TIPO[t].titulo}
