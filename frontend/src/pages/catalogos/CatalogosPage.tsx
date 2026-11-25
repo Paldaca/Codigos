@@ -25,6 +25,7 @@ import { useAvisos } from '../../context/AvisosContext'
 import { useIdentidad } from '../../context/IdentidadContext'
 import { CATALOGO_ORIGINAL } from '../../data/catalogoOriginal'
 import { catalogosApi, type HistorialSegmentoItem } from '../../services/catalogos'
+import { integracionApi, type MaestroShellItem } from '../../services/integracion'
 import type { CatalogosAgrupados, Segmento, TipoSegmento } from '../../types/catalogos'
 import { Aviso, Boton, Casilla, Dialogo, Etiqueta } from '../../ui/componentes'
 import { orden } from '../../ui/movimiento'
@@ -77,6 +78,7 @@ export function CatalogosPage({ alAbrirAyuda }: { alAbrirAyuda?: () => void }) {
   const { notificar } = useAvisos()
 
   const [catalogos, setCatalogos] = useState<CatalogosAgrupados | null>(null)
+  const [maestrosShell, setMaestrosShell] = useState<MaestroShellItem[]>([])
   const [historialReciente, setHistorialReciente] = useState<HistorialSegmentoItem[]>([])
   const [tipoActivo, setTipoActivo] = useState<TipoSegmento>('proyecto')
   const [busqueda, setBusqueda] = useState('')
@@ -116,10 +118,12 @@ export function CatalogosPage({ alAbrirAyuda }: { alAbrirAyuda?: () => void }) {
     Promise.all([
       catalogosApi.listarSegmentos(true, signal),
       catalogosApi.listarHistorial('', signal).catch(() => ({ resultados: [] })),
+      integracionApi.maestrosShell(undefined, signal).catch(() => ({ resultados: [] })),
     ])
-      .then(([segRes, histRes]) => {
+      .then(([segRes, histRes, shellRes]) => {
         setCatalogos(segRes.segmentos)
         setHistorialReciente(histRes.resultados)
+        setMaestrosShell(shellRes.resultados)
       })
       .catch((e: unknown) => {
         if (e instanceof Error && e.name === 'AbortError') return
@@ -210,6 +214,23 @@ export function CatalogosPage({ alAbrirAyuda }: { alAbrirAyuda?: () => void }) {
     () => historialReciente.find((h) => h.reversible) ?? null,
     [historialReciente],
   )
+
+  const opcionesShellTipo = useMemo(() => {
+    const entidad =
+      tipoActivo === 'proyecto'
+        ? 'shell.proyectos'
+        : tipoActivo === 'disciplina'
+          ? 'shell.disciplinas'
+          : null
+    if (!entidad) return []
+    return maestrosShell
+      .filter((m) => m.entidad === entidad)
+      .map((m) => ({
+        codigo: (m.datos?.codigo || m.clave || '').trim().toUpperCase(),
+        nombre: (m.datos?.nombre || m.clave || '').trim(),
+      }))
+      .filter((o) => Boolean(o.codigo))
+  }, [maestrosShell, tipoActivo])
 
   // Simulador en vivo usando los segmentos activos reales de la organización
   const codigoSimulado = useMemo(() => {
@@ -635,18 +656,34 @@ export function CatalogosPage({ alAbrirAyuda }: { alAbrirAyuda?: () => void }) {
               </label>
               <label className="field">
                 <div className="field-label-row">
-                  <span className="field-label">Código Shell (opcional)</span>
+                  <span className="field-label">
+                    {tipoActivo === 'proyecto' ? 'Proyecto en Shell (opcional)' : 'Código Shell (opcional)'}
+                  </span>
                   <BotonAyuda
                     titulo="Equivalencia con Cereipo Shell (D-39)"
-                    texto="Si en el Shell o Control documental este elemento usa otro código (por ejemplo CIV en vez de C), escríbelo aquí para que la API los mapee automáticamente."
+                    texto="Si en el Shell o Control documental este elemento usa otro código (por ejemplo P-014 para proyecto o CIV para disciplina), selecciónalo o escríbelo aquí para vincularlos."
                   />
                 </div>
-                <input
-                  type="text"
-                  placeholder="Ej. CIV"
-                  value={nuevoShell}
-                  onChange={(e) => setNuevoShell(e.target.value.toUpperCase())}
-                />
+                {opcionesShellTipo.length > 0 ? (
+                  <select
+                    value={nuevoShell}
+                    onChange={(e) => setNuevoShell(e.target.value)}
+                  >
+                    <option value="">— Sin vincular —</option>
+                    {opcionesShellTipo.map((op) => (
+                      <option key={op.codigo} value={op.codigo}>
+                        {op.codigo} · {op.nombre}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    placeholder={tipoActivo === 'proyecto' ? 'Ej. P-014' : 'Ej. CIV'}
+                    value={nuevoShell}
+                    onChange={(e) => setNuevoShell(e.target.value.toUpperCase())}
+                  />
+                )}
               </label>
               <label className="field">
                 <span className="field-label">Motivo (opcional)</span>
@@ -810,15 +847,35 @@ export function CatalogosPage({ alAbrirAyuda }: { alAbrirAyuda?: () => void }) {
 
                       <td className="mono">
                         {enEdicion ? (
-                          <input
-                            type="text"
-                            className="input-inline"
-                            style={{ maxWidth: 110 }}
-                            value={editShell}
-                            onChange={(e) => setEditShell(e.target.value.toUpperCase())}
-                            placeholder="Opcional"
-                            aria-label="Editar código Shell"
-                          />
+                          opcionesShellTipo.length > 0 ? (
+                            <select
+                              className="input-inline"
+                              style={{ maxWidth: 190 }}
+                              value={editShell}
+                              onChange={(e) => setEditShell(e.target.value)}
+                              aria-label="Editar código Shell"
+                            >
+                              <option value="">— Sin vincular —</option>
+                              {editShell && !opcionesShellTipo.some((o) => o.codigo === editShell) && (
+                                <option value={editShell}>{editShell}</option>
+                              )}
+                              {opcionesShellTipo.map((op) => (
+                                <option key={op.codigo} value={op.codigo}>
+                                  {op.codigo} · {op.nombre}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type="text"
+                              className="input-inline"
+                              style={{ maxWidth: 110 }}
+                              value={editShell}
+                              onChange={(e) => setEditShell(e.target.value.toUpperCase())}
+                              placeholder="Opcional"
+                              aria-label="Editar código Shell"
+                            />
+                          )
                         ) : (
                           s.codigo_shell || '—'
                         )}

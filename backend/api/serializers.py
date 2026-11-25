@@ -5,7 +5,7 @@ from rest_framework import serializers
 
 class ItemServicioSerializer(serializers.Serializer):
     anio = serializers.CharField(max_length=4)
-    numero_proyecto = serializers.CharField(max_length=10)
+    numero_proyecto = serializers.CharField(max_length=10, required=False, allow_blank=True, default="")
     subproyecto = serializers.CharField(max_length=10)
     departamento = serializers.CharField(max_length=10)
     disciplina = serializers.CharField(max_length=10, required=False, allow_blank=True, default="")

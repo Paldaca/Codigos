@@ -99,6 +99,7 @@ def _validar_items(items: list[dict], *, motivo_obligatorio: bool) -> list[_Item
         seg = validar_y_resolver_segmentos(
             anio=crudo.get("anio", ""),
             numero_proyecto=crudo.get("numero_proyecto", ""),
+            proyecto_shell_codigo=crudo.get("proyecto_shell_codigo", ""),
             subproyecto=crudo.get("subproyecto", ""),
             departamento=crudo.get("departamento", ""),
             disciplina=crudo.get("disciplina", ""),
@@ -110,7 +111,7 @@ def _validar_items(items: list[dict], *, motivo_obligatorio: bool) -> list[_Item
                 indice=idx,
                 clave_idempotencia=clave,
                 referencia_externa=texto_limpio(crudo.get("referencia_externa"), 120),
-                proyecto_shell_codigo=texto_limpio(crudo.get("proyecto_shell_codigo"), 40),
+                proyecto_shell_codigo=seg["proyecto_shell"] or texto_limpio(crudo.get("proyecto_shell_codigo"), 40),
                 disciplina_shell_codigo=seg["disciplina_shell"],
                 motivo=motivo,
                 segmentos=seg,

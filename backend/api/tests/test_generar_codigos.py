@@ -8,7 +8,7 @@ from unittest import mock
 from django.core.cache import cache
 from django.test import TestCase, override_settings
 
-from catalogos.services import guardar_configuracion, sembrar_catalogos_estandar
+from catalogos.services import crear_o_actualizar_segmento, guardar_configuracion, sembrar_catalogos_estandar
 from cereipo_sso.firma import cabeceras_servicio
 from cereipo_sso.organizacion import con_organizacion
 from cereipo_sso.pruebas import servicio_simulado
@@ -206,3 +206,33 @@ class ApiServicioGenerarCodigosTests(TestCase):
             )
             self.assertEqual(r2.status_code, 409)
             self.assertEqual(r2.json()["error"], "conflicto-idempotencia")
+
+    def test_generar_resolviendo_proyecto_shell_sin_numero_proyecto(self):
+        with con_organizacion("100"):
+            crear_o_actualizar_segmento(
+                tipo="proyecto",
+                codigo="14",
+                nombre="Planta Norte",
+                codigo_shell="P-014",
+            )
+        with servicio_simulado(self.auths):
+            r = self._post_firmado(
+                "/api/servicios/generar-codigos/generar/",
+                {
+                    "actor_persona_id": "10",
+                    "items": [
+                        {
+                            "anio": "2026",
+                            "proyecto_shell_codigo": "P-014",
+                            "subproyecto": "A",
+                            "departamento": "IN",
+                            "disciplina_shell": "CIV",
+                            "tipo_documento": "PLA",
+                            "motivo": "Resolución automática por Shell",
+                            "clave_idempotencia": "shell-auto-1",
+                        }
+                    ],
+                },
+            )
+            self.assertEqual(r.status_code, 201)
+            self.assertEqual(r.json()["resultados"][0]["codigo"], "PAL-26-14-A-IN-C-PLA-001")

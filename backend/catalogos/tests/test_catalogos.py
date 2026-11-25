@@ -8,6 +8,7 @@ from cereipo_sso.organizacion import con_organizacion
 from cereipo_sso.pruebas import payload_de_ejemplo, shell_simulado
 
 from catalogos.services import (
+    crear_o_actualizar_segmento,
     guardar_configuracion,
     marcar_sigla_bloqueada,
     sembrar_catalogos_estandar,
@@ -169,3 +170,35 @@ class CatalogosTests(TestCase):
             with connection.cursor() as cursor:
                 cursor.execute(f'SELECT count(*) FROM "{InstantaneaCatalogo._meta.db_table}"')
                 self.assertEqual(cursor.fetchone()[0], 0)
+
+    def test_unicidad_proyecto_shell_y_resolucion_automatica(self):
+        from core.exceptions import ErrorNegocio
+
+        with con_organizacion("100"):
+            sembrar_catalogos_estandar()
+            crear_o_actualizar_segmento(
+                tipo="proyecto",
+                codigo="14",
+                nombre="Planta Norte",
+                codigo_shell="P-014",
+            )
+            with self.assertRaises(ErrorNegocio) as exc:
+                crear_o_actualizar_segmento(
+                    tipo="proyecto",
+                    codigo="15",
+                    nombre="Otro proyecto",
+                    codigo_shell="p-014",
+                )
+            self.assertEqual(exc.exception.estado_http, 409)
+            self.assertEqual(exc.exception.codigo, "proyecto-shell-ya-vinculado")
+
+            seg = validar_y_resolver_segmentos(
+                anio="2026",
+                proyecto_shell_codigo="P-014",
+                subproyecto="A",
+                departamento="IN",
+                disciplina_shell="CIV",
+                tipo_documento="PLA",
+            )
+            self.assertEqual(seg["numero_proyecto"], "14")
+            self.assertEqual(seg["proyecto_shell"], "P-014")

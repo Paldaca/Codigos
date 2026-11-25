@@ -127,11 +127,29 @@ def crear_o_actualizar_segmento(
         raise ErrorNegocio("El nombre del elemento de catálogo es obligatorio.", "datos-invalidos", 400)
 
     org_id = organizacion_actual()
+    cod_shell_limpio = (codigo_shell or "").strip().upper()[:40]
+    if tipo == CatalogoSegmento.Tipo.PROYECTO and cod_shell_limpio and bool(activo):
+        ocupado = (
+            CatalogoSegmento.objects.filter(
+                tipo=CatalogoSegmento.Tipo.PROYECTO,
+                activo=True,
+                codigo_shell__iexact=cod_shell_limpio,
+            )
+            .exclude(codigo=cod)
+            .first()
+        )
+        if ocupado is not None:
+            raise ErrorNegocio(
+                f"El proyecto del Shell «{cod_shell_limpio}» ya está vinculado al número de proyecto «{ocupado.codigo}».",
+                "proyecto-shell-ya-vinculado",
+                409,
+            )
+
     existente = CatalogoSegmento.objects.select_for_update().filter(tipo=tipo, codigo=cod).first()
     if existente is not None:
         antes = capturar_estado(existente, CAMPOS_SEGMENTO)
         existente.nombre = nom[:120]
-        existente.codigo_shell = (codigo_shell or "").strip().upper()[:40]
+        existente.codigo_shell = cod_shell_limpio
         existente.orden = int(orden or 0)
         existente.activo = bool(activo)
         existente.save()
@@ -145,7 +163,7 @@ def crear_o_actualizar_segmento(
                     tipo=tipo,
                     codigo=cod,
                     nombre=nom[:120],
-                    codigo_shell=(codigo_shell or "").strip().upper()[:40],
+                    codigo_shell=cod_shell_limpio,
                     orden=int(orden or 0),
                     activo=bool(activo),
                 )
@@ -154,7 +172,7 @@ def crear_o_actualizar_segmento(
             existente = CatalogoSegmento.objects.select_for_update().get(tipo=tipo, codigo=cod)
             antes = capturar_estado(existente, CAMPOS_SEGMENTO)
             existente.nombre = nom[:120]
-            existente.codigo_shell = (codigo_shell or "").strip().upper()[:40]
+            existente.codigo_shell = cod_shell_limpio
             existente.orden = int(orden or 0)
             existente.activo = bool(activo)
             existente.save()
@@ -613,7 +631,8 @@ def asegurar_segmentos_migrados(organizacion_id: str, pares: list[tuple[str, str
 def validar_y_resolver_segmentos(
     *,
     anio: str | int,
-    numero_proyecto: str,
+    numero_proyecto: str = "",
+    proyecto_shell_codigo: str = "",
     subproyecto: str,
     departamento: str,
     tipo_documento: str,
@@ -622,14 +641,42 @@ def validar_y_resolver_segmentos(
 ) -> dict[str, str]:
     """Valida los 6 segmentos variables contra los catálogos activos de la organización."""
     anio_val = validar_anio(anio)
-    num_proy = normalizar_codigo_segmento(numero_proyecto, "numero_proyecto")
+    if not isinstance(numero_proyecto, str) or not isinstance(proyecto_shell_codigo, str):
+        raise ErrorNegocio("El proyecto debe ser texto.", "datos-invalidos", 400)
+
+    activos = CatalogoSegmento.objects.filter(activo=True)
+    proy_cod = numero_proyecto.strip().upper()
+    proy_shell = proyecto_shell_codigo.strip().upper()
+    if proy_cod:
+        num_proy = normalizar_codigo_segmento(proy_cod, "numero_proyecto")
+        seg_proy = activos.filter(tipo=CatalogoSegmento.Tipo.PROYECTO, codigo=num_proy).first()
+        if seg_proy is None:
+            raise ErrorNegocio(
+                f"El valor «{num_proy}» no está activo en el catálogo de numero_proyecto de la organización.",
+                "datos-invalidos",
+                400,
+            )
+    elif proy_shell:
+        seg_proy = activos.filter(tipo=CatalogoSegmento.Tipo.PROYECTO, codigo_shell__iexact=proy_shell).first()
+        if seg_proy is None:
+            raise ErrorNegocio(
+                f"El proyecto del Shell «{proy_shell}» no tiene número de proyecto (NN) vinculado en Códigos.",
+                "datos-invalidos",
+                400,
+            )
+        num_proy = seg_proy.codigo
+    else:
+        raise ErrorNegocio(
+            "Debes indicar «numero_proyecto» o «proyecto_shell_codigo».",
+            "datos-invalidos",
+            400,
+        )
+
     sub_proy = normalizar_codigo_segmento(subproyecto, "subproyecto")
     depto = normalizar_codigo_segmento(departamento, "departamento")
     tipo_doc = normalizar_codigo_segmento(tipo_documento, "tipo_documento")
 
-    activos = CatalogoSegmento.objects.filter(activo=True)
     requeridos = [
-        (CatalogoSegmento.Tipo.PROYECTO, num_proy, "numero_proyecto"),
         (CatalogoSegmento.Tipo.SUBPROYECTO, sub_proy, "subproyecto"),
         (CatalogoSegmento.Tipo.DEPARTAMENTO, depto, "departamento"),
         (CatalogoSegmento.Tipo.TIPO_DOCUMENTO, tipo_doc, "tipo_documento"),
@@ -663,6 +710,7 @@ def validar_y_resolver_segmentos(
     return {
         "anio": anio_val,
         "numero_proyecto": num_proy,
+        "proyecto_shell": seg_proy.codigo_shell or proy_shell,
         "subproyecto": sub_proy,
         "departamento": depto,
         "disciplina": seg_disc.codigo,
