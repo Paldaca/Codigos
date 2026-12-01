@@ -20,7 +20,6 @@ def payload_de(organizacion: str):
             "rol": "administrador",
             "permisos": ["codigos:inicio:ver", "codigos:administracion:gestionar"],
             "disciplinas": "*",
-            "areas": [],
             "roles": {
                 "administrador": {"permisos": ["codigos:inicio:ver", "codigos:administracion:gestionar"], "alcance_disciplina": "todas"}
             },

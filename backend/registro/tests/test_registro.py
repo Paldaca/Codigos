@@ -46,14 +46,13 @@ def _item_base(**extra):
 
 def _payload(org_id: str, permisos: list[str], persona_id: str = "10"):
     return payload_de_ejemplo(
-        persona={"id": persona_id, "nombres": "Ana", "apellidos": "Soto", "area": None, "cargo": None, "disciplinas": ["CIV"]},
+        persona={"id": persona_id, "nombres": "Ana", "apellidos": "Soto", "cargo": None, "disciplinas": ["CIV"]},
         organizacion={"id": org_id, "codigo": f"org-{org_id}", "nombre": f"Org {org_id}", "zona_horaria": "UTC"},
         aplicacion={
             "codigo": "codigos",
             "rol": "administrador",
             "permisos": permisos,
             "disciplinas": "*",
-            "areas": [],
             "roles": {"administrador": {"permisos": permisos, "alcance_disciplina": "todas"}},
         },
         proyectos=[],

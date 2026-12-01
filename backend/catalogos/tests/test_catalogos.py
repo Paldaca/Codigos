@@ -27,7 +27,6 @@ def _payload(org_id: str, permisos: list[str]):
             "rol": "administrador",
             "permisos": permisos,
             "disciplinas": "*",
-            "areas": [],
             "roles": {"administrador": {"permisos": permisos, "alcance_disciplina": "todas"}},
         },
         proyectos=[],

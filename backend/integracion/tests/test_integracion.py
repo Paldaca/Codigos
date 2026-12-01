@@ -43,7 +43,6 @@ class IntegracionTests(TestCase):
                 "rol": "administrador",
                 "permisos": ["codigos:inicio:ver"],
                 "disciplinas": "*",
-                "areas": [],
                 "roles": {"administrador": {"permisos": ["codigos:inicio:ver"], "alcance_disciplina": "todas"}},
             },
             proyectos=[],
