@@ -673,7 +673,7 @@ export function CatalogosPage({ alAbrirAyuda }: { alAbrirAyuda?: () => void }) {
                     <option value="">— Sin vincular —</option>
                     {opcionesShellTipo.map((op) => (
                       <option key={op.codigo} value={op.codigo}>
-                        {op.codigo} · {op.nombre}
+                        {tipoActivo === 'proyecto' ? op.nombre : `${op.codigo} · ${op.nombre}`}
                       </option>
                     ))}
                   </select>
@@ -862,7 +862,7 @@ export function CatalogosPage({ alAbrirAyuda }: { alAbrirAyuda?: () => void }) {
                               )}
                               {opcionesShellTipo.map((op) => (
                                 <option key={op.codigo} value={op.codigo}>
-                                  {op.codigo} · {op.nombre}
+                                  {tipoActivo === 'proyecto' ? op.nombre : `${op.codigo} · ${op.nombre}`}
                                 </option>
                               ))}
                             </select>
@@ -878,7 +878,11 @@ export function CatalogosPage({ alAbrirAyuda }: { alAbrirAyuda?: () => void }) {
                             />
                           )
                         ) : (
-                          s.codigo_shell || '—'
+                          (tipoActivo === 'proyecto'
+                            ? opcionesShellTipo.find((o) => o.codigo === s.codigo_shell)?.nombre
+                            : undefined) ||
+                          s.codigo_shell ||
+                          '—'
                         )}
                       </td>
 
