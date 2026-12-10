@@ -1,0 +1,13 @@
+# PLAN_ACTIVO — Códigos (`codigos` · rama `Cereipo`)
+
+> Plan vivo de micro-entregas. Reglas en [`AGENT_RULES.md`](AGENT_RULES.md).
+> Fases cerradas (F5 `5.1`–`5.7`): [`HISTORIAL_FASES.md`](HISTORIAL_FASES.md).
+
+## 1. Estabilización y cierre de integración
+- [x] Fase 5 (`5.1`–`5.6`) implementada en local (`core`, `integracion`, `catalogos`, `registro`, `api`)
+- [ ] Consolidar ajustes en curso en `api/`, `catalogos/`, `registro/` y `frontend/` (configuración / generador / integración)
+- [ ] Verificar versión fijada de `cereipo-sso` en `requirements.txt` tras cierre de F9 en `Cereipo Kit`
+
+## 2. Corte a producción (F13)
+- [ ] `13.2b` Ejecutar migración histórica desde MySQL (`manage.py migrar_desde_mysql`) en ventana coordinada con PALDACA (conteo, duplicados y continuidad de `ContadorSecuencia`)
+- [ ] Despliegue a producción de Cereipo con respaldo y vuelta atrás probados
