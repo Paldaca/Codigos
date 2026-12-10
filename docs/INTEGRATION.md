@@ -37,6 +37,7 @@ Declarado en el manifiesto bajo `servicios`:
   - Fija el contexto RLS en PostgreSQL al `organizacion_id` de `X-Cereipo-Organizacion`.
 - **Operaciones expuestas (`backend/api/urls.py`)**:
   - `GET catalogos/` -> sigla fija de la organización y `segmentos` activos agrupados.
+  - `POST previsualizar/` -> calcula códigos tentativos y etiquetas legibles sin bloquear ni avanzar contadores (`anio`, `subproyecto` y `motivo` opcionales).
   - `POST reservar/` -> reserva un lote en estado `reservado` (con idempotencia).
   - `POST confirmar/` -> confirma códigos reservados por `codigos` o `claves_idempotencia`.
   - `POST generar/` -> genera un lote directamente en estado `confirmado` (con idempotencia).

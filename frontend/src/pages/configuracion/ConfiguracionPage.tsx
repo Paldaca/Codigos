@@ -8,6 +8,7 @@ import {
   Edit3,
   ExternalLink,
   History,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -24,7 +25,7 @@ import { useAvisos } from '../../context/AvisosContext'
 import { useIdentidad } from '../../context/IdentidadContext'
 import { CATALOGO_ORIGINAL } from '../../data/catalogoOriginal'
 import { catalogosApi, type HistorialSegmentoItem } from '../../services/catalogos'
-import { integracionApi } from '../../services/integracion'
+import { integracionApi, type MaestroShellItem } from '../../services/integracion'
 import type { CatalogosAgrupados, Segmento, TipoSegmento } from '../../types/catalogos'
 import { Aviso, Boton, Casilla, Dialogo } from '../../ui/componentes'
 
@@ -64,12 +65,14 @@ export function ConfiguracionPage({
 
   // Catálogos state
   const [catalogos, setCatalogos] = useState<CatalogosAgrupados | null>(null)
+  const [maestrosShell, setMaestrosShell] = useState<MaestroShellItem[]>([])
   const [historialReciente, setHistorialReciente] = useState<HistorialSegmentoItem[]>([])
   const [tipoActivo, setTipoActivo] = useState<TipoSegmento>('proyecto')
   const [busqueda, setBusqueda] = useState('')
   const [filtroEstado, setFiltroEstado] = useState<'todos' | 'activos' | 'inactivos' | 'personalizados'>('todos')
   const [pagina, setPagina] = useState(1)
   const [mostrarFormNuevo, setMostrarFormNuevo] = useState(false)
+  const [menuMasAbierto, setMenuMasAbierto] = useState(false)
   const [nuevoCodigo, setNuevoCodigo] = useState('')
   const [nuevoNombre, setNuevoNombre] = useState('')
   const [nuevoShell, setNuevoShell] = useState('')
@@ -98,10 +101,12 @@ export function ConfiguracionPage({
       Promise.all([
         catalogosApi.listarSegmentos(true, signal),
         catalogosApi.listarHistorial('', signal).catch(() => ({ resultados: [] })),
+        integracionApi.maestrosShell(undefined, signal).catch(() => ({ resultados: [] })),
       ])
-        .then(([segRes, histRes]) => {
+        .then(([segRes, histRes, shellRes]) => {
           setCatalogos(segRes.segmentos)
           setHistorialReciente(histRes.resultados)
+          setMaestrosShell(shellRes.resultados)
         })
         .catch((e: unknown) => {
           if (e instanceof Error && e.name === 'AbortError') return
@@ -177,6 +182,27 @@ export function ConfiguracionPage({
     () => (catalogos ? TIPOS_ORDEN.reduce((acc, t) => acc + catalogos[t].length, 0) : 0),
     [catalogos],
   )
+
+  const soportaVinculoShell = tipoActivo === 'proyecto' || tipoActivo === 'disciplina'
+
+  const opcionesShell = useMemo(() => {
+    const entidad = tipoActivo === 'proyecto' ? 'shell.proyectos' : tipoActivo === 'disciplina' ? 'shell.disciplinas' : null
+    if (!entidad) return []
+    return maestrosShell
+      .filter((m) => m.entidad === entidad)
+      .map((m) => ({
+        codigo: (m.datos.codigo || m.clave || '').toUpperCase(),
+        nombre: m.datos.nombre || m.datos.codigo || m.clave,
+      }))
+      .filter((o) => o.codigo)
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+  }, [maestrosShell, tipoActivo])
+
+  const mapaNombreShell = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const o of opcionesShell) m.set(o.codigo.toUpperCase(), o.nombre)
+    return m
+  }, [opcionesShell])
 
   async function sembrarPlantilla() {
     setError('')
@@ -381,6 +407,7 @@ export function ConfiguracionPage({
                     setPagina(1)
                     setEditandoId(null)
                     setBusqueda('')
+                    setMenuMasAbierto(false)
                   }}
                 >
                   {TIPOS_INFO[t].titulo}
@@ -391,32 +418,97 @@ export function ConfiguracionPage({
               ))}
             </div>
 
-            <div className="fila-botones">
-              {ultimoReversible && (
-                <Boton variante="ghost" tamano="sm" disabled={enviando} onClick={deshacerUltimo}>
-                  <RotateCcw size={14} aria-hidden="true" />
-                  Deshacer
-                </Boton>
-              )}
-              <Boton variante="ghost" tamano="sm" onClick={() => setModalHistorial(true)}>
-                <History size={15} aria-hidden="true" />
-                Historial
-              </Boton>
-              {totalCatalogo === 0 ? (
-                <Boton variante="primary" tamano="sm" cargando={enviando} onClick={sembrarPlantilla}>
+            <div className="fila-botones" style={{ position: 'relative' }}>
+              {totalCatalogo === 0 && (
+                <Boton variante="secondary" tamano="sm" cargando={enviando} onClick={sembrarPlantilla}>
                   <Database size={15} aria-hidden="true" />
                   Cargar plantilla original
-                </Boton>
-              ) : (
-                <Boton variante="secondary" tamano="sm" disabled={enviando} onClick={() => setModalReset({ alcance: 'todo' })}>
-                  <RefreshCw size={14} aria-hidden="true" />
-                  Plantilla original
                 </Boton>
               )}
               <Boton variante="primary" tamano="sm" onClick={() => setMostrarFormNuevo((v) => !v)}>
                 <Plus size={15} aria-hidden="true" />
                 Nuevo
               </Boton>
+              <Boton
+                variante="ghost"
+                tamano="sm"
+                aria-label="Más opciones"
+                aria-expanded={menuMasAbierto}
+                onClick={() => setMenuMasAbierto((v) => !v)}
+              >
+                <MoreHorizontal size={16} aria-hidden="true" />
+              </Boton>
+              {menuMasAbierto && (
+                <div className="config-menu-mas" role="menu">
+                  {ultimoReversible && (
+                    <button
+                      type="button"
+                      className="config-menu-item"
+                      disabled={enviando}
+                      onClick={() => {
+                        setMenuMasAbierto(false)
+                        void deshacerUltimo()
+                      }}
+                    >
+                      <RotateCcw size={14} aria-hidden="true" />
+                      Deshacer último cambio
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="config-menu-item"
+                    onClick={() => {
+                      setMenuMasAbierto(false)
+                      setModalHistorial(true)
+                    }}
+                  >
+                    <History size={14} aria-hidden="true" />
+                    Ver historial de cambios
+                  </button>
+                  {totalCatalogo > 0 && (
+                    <>
+                      {(tipoActivo === 'proyecto' || tipoActivo === 'subproyecto') && (
+                        <button
+                          type="button"
+                          className="config-menu-item"
+                          disabled={enviando}
+                          onClick={() => {
+                            setMenuMasAbierto(false)
+                            void ejecutarLote('solo_general')
+                          }}
+                        >
+                          <Building2 size={14} aria-hidden="true" />
+                          Dejar solo general ({tipoActivo === 'proyecto' ? '00' : '0'})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="config-menu-item"
+                        disabled={enviando}
+                        onClick={() => {
+                          setMenuMasAbierto(false)
+                          void ejecutarLote('activar_todos')
+                        }}
+                      >
+                        <Check size={14} aria-hidden="true" />
+                        Activar todos en esta pestaña
+                      </button>
+                      <button
+                        type="button"
+                        className="config-menu-item"
+                        disabled={enviando}
+                        onClick={() => {
+                          setMenuMasAbierto(false)
+                          setModalReset({ alcance: 'todo' })
+                        }}
+                      >
+                        <RefreshCw size={14} aria-hidden="true" />
+                        Restaurar plantilla original
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -424,7 +516,7 @@ export function ConfiguracionPage({
             <form onSubmit={agregarSegmento} className="esquema-nuevo-form">
               <div className="filtros-avanzados" style={{ padding: 0, border: 0, background: 'transparent' }}>
                 <label className="field">
-                  <span className="field-label">Código ({infoActual.sigla})</span>
+                  <span className="field-label">Código</span>
                   <input
                     type="text"
                     placeholder={`Ej. ${infoActual.ejCod}`}
@@ -443,15 +535,30 @@ export function ConfiguracionPage({
                     required
                   />
                 </label>
-                <label className="field">
-                  <span className="field-label">Código Shell (opcional)</span>
-                  <input
-                    type="text"
-                    placeholder="Ej. CIV"
-                    value={nuevoShell}
-                    onChange={(e) => setNuevoShell(e.target.value.toUpperCase())}
-                  />
-                </label>
+                {soportaVinculoShell && (
+                  <label className="field">
+                    <span className="field-label">
+                      {tipoActivo === 'proyecto' ? 'Proyecto del Shell (opcional)' : 'Disciplina del Shell (opcional)'}
+                    </span>
+                    {opcionesShell.length > 0 ? (
+                      <select value={nuevoShell} onChange={(e) => setNuevoShell(e.target.value)}>
+                        <option value="">Sin vincular</option>
+                        {opcionesShell.map((o) => (
+                          <option key={o.codigo} value={o.codigo}>
+                            {o.nombre}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        placeholder="Sin maestros sincronizados"
+                        value={nuevoShell}
+                        onChange={(e) => setNuevoShell(e.target.value.toUpperCase())}
+                      />
+                    )}
+                  </label>
+                )}
                 <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
                   <Boton type="submit" variante="primary" tamano="sm" cargando={enviando}>
                     <Save size={14} aria-hidden="true" />
@@ -503,18 +610,6 @@ export function ConfiguracionPage({
                   {f.lbl}
                 </button>
               ))}
-
-              {(tipoActivo === 'proyecto' || tipoActivo === 'subproyecto') && totalCatalogo > 0 && (
-                <Boton variante="ghost" tamano="sm" disabled={enviando} onClick={() => ejecutarLote('solo_general')}>
-                  <Building2 size={14} aria-hidden="true" />
-                  Solo general ({tipoActivo === 'proyecto' ? '00' : '0'})
-                </Boton>
-              )}
-              {totalCatalogo > 0 && (
-                <Boton variante="ghost" tamano="sm" disabled={enviando} onClick={() => ejecutarLote('activar_todos')}>
-                  Activar todos
-                </Boton>
-              )}
             </div>
           </div>
 
@@ -524,7 +619,7 @@ export function ConfiguracionPage({
                 <tr>
                   <th>Código</th>
                   <th>Nombre</th>
-                  <th>Shell</th>
+                  {soportaVinculoShell && <th>{tipoActivo === 'proyecto' ? 'Proyecto Shell' : 'Disciplina Shell'}</th>}
                   <th>Estado</th>
                   <th className="num">Acciones</th>
                 </tr>
@@ -533,7 +628,7 @@ export function ConfiguracionPage({
                 {cargando &&
                   [0, 1, 2, 3].map((n) => (
                     <tr key={n}>
-                      <td colSpan={5}>
+                      <td colSpan={soportaVinculoShell ? 5 : 4}>
                         <div className="esqueleto" style={{ height: 20 }} />
                       </td>
                     </tr>
@@ -567,19 +662,38 @@ export function ConfiguracionPage({
                             s.nombre
                           )}
                         </td>
-                        <td className="mono">
-                          {enEdicion ? (
-                            <input
-                              type="text"
-                              className="input-inline"
-                              style={{ maxWidth: 100 }}
-                              value={editShell}
-                              onChange={(e) => setEditShell(e.target.value.toUpperCase())}
-                            />
-                          ) : (
-                            s.codigo_shell || '—'
-                          )}
-                        </td>
+                        {soportaVinculoShell && (
+                          <td>
+                            {enEdicion ? (
+                              opcionesShell.length > 0 ? (
+                                <select
+                                  className="input-inline"
+                                  value={editShell}
+                                  onChange={(e) => setEditShell(e.target.value)}
+                                >
+                                  <option value="">Sin vincular</option>
+                                  {opcionesShell.map((o) => (
+                                    <option key={o.codigo} value={o.codigo}>
+                                      {o.nombre}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <input
+                                  type="text"
+                                  className="input-inline"
+                                  style={{ maxWidth: 120 }}
+                                  value={editShell}
+                                  onChange={(e) => setEditShell(e.target.value.toUpperCase())}
+                                />
+                              )
+                            ) : s.codigo_shell ? (
+                              mapaNombreShell.get(s.codigo_shell.toUpperCase()) ?? s.codigo_shell
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        )}
                         <td>
                           <button
                             type="button"
@@ -640,7 +754,7 @@ export function ConfiguracionPage({
 
                 {!cargando && visibles.length === 0 && (
                   <tr>
-                    <td colSpan={5}>
+                    <td colSpan={soportaVinculoShell ? 5 : 4}>
                       <div className="vacio">
                         <p className="vacio-titulo">
                           {totalCatalogo === 0 ? 'Sin catálogo cargado' : 'Sin resultados'}

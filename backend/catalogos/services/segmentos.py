@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from django.db import IntegrityError, transaction
+from django.utils.timezone import now
 
 from cereipo_sso.historial import (
     calcular_cambios,
@@ -638,17 +639,22 @@ def asegurar_segmentos_migrados(organizacion_id: str, pares: list[tuple[str, str
 
 def validar_y_resolver_segmentos(
     *,
-    anio: str | int,
+    anio: str | int = "",
     numero_proyecto: str = "",
     proyecto_shell_codigo: str = "",
-    subproyecto: str,
+    subproyecto: str = "",
     departamento: str,
     tipo_documento: str,
     disciplina: str = "",
     disciplina_shell: str = "",
-) -> dict[str, str]:
-    """Valida los 6 segmentos variables contra los catálogos activos de la organización."""
-    anio_val = validar_anio(anio)
+) -> dict:
+    """Valida los 6 segmentos variables contra los catálogos activos de la organización.
+
+    Defaults inteligentes: si `anio` viene vacío usa el año actual; si `subproyecto` viene
+    vacío usa «0» (sin subproyecto).
+    """
+    anio_crudo = str(anio).strip() if anio is not None else ""
+    anio_val = validar_anio(anio_crudo or str(now().year))
     if not isinstance(numero_proyecto, str) or not isinstance(proyecto_shell_codigo, str):
         raise ErrorNegocio("El proyecto debe ser texto.", "datos-invalidos", 400)
 
@@ -680,22 +686,32 @@ def validar_y_resolver_segmentos(
             400,
         )
 
-    sub_proy = normalizar_codigo_segmento(subproyecto, "subproyecto")
+    sub_crudo = subproyecto.strip() if isinstance(subproyecto, str) else ""
+    sub_proy = normalizar_codigo_segmento(sub_crudo or "0", "subproyecto")
     depto = normalizar_codigo_segmento(departamento, "departamento")
     tipo_doc = normalizar_codigo_segmento(tipo_documento, "tipo_documento")
 
-    requeridos = [
-        (CatalogoSegmento.Tipo.SUBPROYECTO, sub_proy, "subproyecto"),
-        (CatalogoSegmento.Tipo.DEPARTAMENTO, depto, "departamento"),
-        (CatalogoSegmento.Tipo.TIPO_DOCUMENTO, tipo_doc, "tipo_documento"),
-    ]
-    for tipo, cod, etiqueta in requeridos:
-        if not activos.filter(tipo=tipo, codigo=cod).exists():
-            raise ErrorNegocio(
-                f"El valor «{cod}» no está activo en el catálogo de {etiqueta} de la organización.",
-                "datos-invalidos",
-                400,
-            )
+    seg_sub = activos.filter(tipo=CatalogoSegmento.Tipo.SUBPROYECTO, codigo=sub_proy).first()
+    if seg_sub is None:
+        raise ErrorNegocio(
+            f"El valor «{sub_proy}» no está activo en el catálogo de subproyecto de la organización.",
+            "datos-invalidos",
+            400,
+        )
+    seg_depto = activos.filter(tipo=CatalogoSegmento.Tipo.DEPARTAMENTO, codigo=depto).first()
+    if seg_depto is None:
+        raise ErrorNegocio(
+            f"El valor «{depto}» no está activo en el catálogo de departamento de la organización.",
+            "datos-invalidos",
+            400,
+        )
+    seg_tipo = activos.filter(tipo=CatalogoSegmento.Tipo.TIPO_DOCUMENTO, codigo=tipo_doc).first()
+    if seg_tipo is None:
+        raise ErrorNegocio(
+            f"El valor «{tipo_doc}» no está activo en el catálogo de tipo_documento de la organización.",
+            "datos-invalidos",
+            400,
+        )
 
     if not isinstance(disciplina, str) or not isinstance(disciplina_shell, str):
         raise ErrorNegocio("La disciplina debe ser texto.", "datos-invalidos", 400)
@@ -724,4 +740,11 @@ def validar_y_resolver_segmentos(
         "disciplina": seg_disc.codigo,
         "disciplina_shell": seg_disc.codigo_shell or disc_shell,
         "tipo_documento": tipo_doc,
+        "etiquetas": {
+            "proyecto": seg_proy.nombre,
+            "subproyecto": seg_sub.nombre,
+            "departamento": seg_depto.nombre,
+            "disciplina": seg_disc.nombre,
+            "tipo_documento": seg_tipo.nombre,
+        },
     }

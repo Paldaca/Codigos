@@ -163,8 +163,13 @@ def previsualizar_lote(items: list[dict]) -> dict:
     return {"sigla": sigla, "previsualizaciones": previews}
 
 
-def _serializar_resultado(reg: CodigoRegistro, *, repetido: bool = False) -> dict:
-    return {
+def _serializar_resultado(
+    reg: CodigoRegistro,
+    *,
+    repetido: bool = False,
+    etiquetas: dict[str, str] | None = None,
+) -> dict:
+    data = {
         "id": str(reg.id),
         "clave_idempotencia": reg.clave_idempotencia,
         "referencia_externa": reg.referencia_externa,
@@ -182,6 +187,9 @@ def _serializar_resultado(reg: CodigoRegistro, *, repetido: bool = False) -> dic
         "motivo": reg.motivo,
         "repetido": repetido,
     }
+    if etiquetas is not None:
+        data["etiquetas"] = etiquetas
+    return data
 
 
 def _adquirir_bloqueos_idempotencia(org_id: str, origen: str, claves: list[str]) -> None:
@@ -256,9 +264,13 @@ def reservar_o_generar_lote(
                     cambios=calcular_cambios(antes, capturar_estado(previo, CAMPOS_HISTORIAL)),
                     motivo=item.motivo,
                 )
-                resultados[item.indice] = _serializar_resultado(previo, repetido=False)
+                resultados[item.indice] = _serializar_resultado(
+                    previo, repetido=False, etiquetas=item.segmentos.get("etiquetas")
+                )
             else:
-                resultados[item.indice] = _serializar_resultado(previo, repetido=True)
+                resultados[item.indice] = _serializar_resultado(
+                    previo, repetido=True, etiquetas=item.segmentos.get("etiquetas")
+                )
         else:
             grupos_nuevos[item.llave_combinacion].append(item)
 
@@ -313,7 +325,9 @@ def reservar_o_generar_lote(
                 cambios=calcular_cambios({}, capturar_estado(reg, CAMPOS_HISTORIAL)),
                 motivo=item.motivo,
             )
-            resultados[item.indice] = _serializar_resultado(reg, repetido=False)
+            resultados[item.indice] = _serializar_resultado(
+                reg, repetido=False, etiquetas=s.get("etiquetas")
+            )
             nuevos_para_correo.append(reg)
         contador.save(update_fields=["ultimo_consecutivo"])
 

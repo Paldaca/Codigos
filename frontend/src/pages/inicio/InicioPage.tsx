@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { ArrowRight, Ban, HelpCircle, ListChecks, PlusCircle, Settings } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { ArrowRight, Ban, HelpCircle, ListChecks, PlusCircle, Search, Settings } from 'lucide-react'
 import { useIdentidad } from '../../context/IdentidadContext'
 import { registroApi } from '../../services/registro'
 import type { ResumenRegistro } from '../../types/registro'
@@ -14,6 +14,7 @@ type InicioPageProps = {
 export function InicioPage({ ir, embebida = false, alAbrirAyuda }: InicioPageProps) {
   const { identidad, configOrg, puede } = useIdentidad()
   const [resumen, setResumen] = useState<ResumenRegistro | null>(null)
+  const [busquedaRapida, setBusquedaRapida] = useState('')
 
   const puedeGenerar = puede('codigos:codigos:generar')
   const puedeVerRegistro = puede('codigos:registro:ver')
@@ -43,6 +44,12 @@ export function InicioPage({ ir, embebida = false, alAbrirAyuda }: InicioPagePro
 
   const orgNombre = identidad.tipo === 'listo' ? identidad.yo.organizacion.nombre : 'Organización'
   const vigentes = resumen ? resumen.confirmados + resumen.reservados : null
+
+  function buscarRapido(e: FormEvent) {
+    e.preventDefault()
+    const q = busquedaRapida.trim()
+    ir(q ? `/registro/?codigo=${encodeURIComponent(q)}` : '/registro/')
+  }
 
   return (
     <section className="inicio-wrap">
@@ -84,6 +91,23 @@ export function InicioPage({ ir, embebida = false, alAbrirAyuda }: InicioPagePro
             'Solicita a un administrador que defina la sigla para poder generar códigos.'
           )}
         </Aviso>
+      )}
+
+      {puedeVerRegistro && (
+        <form onSubmit={buscarRapido} className="inicio-busqueda" role="search">
+          <div className="search-protagonista" style={{ flex: 1 }}>
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              placeholder="Buscar un código rápido (ej. PAL-26-14…) para verificar o copiar"
+              value={busquedaRapida}
+              onChange={(e) => setBusquedaRapida(e.target.value)}
+            />
+          </div>
+          <button type="submit" className="btn btn-secondary">
+            Buscar
+          </button>
+        </form>
       )}
 
       <div className="inicio-acciones-grid">

@@ -236,3 +236,60 @@ class ApiServicioGenerarCodigosTests(TestCase):
             )
             self.assertEqual(r.status_code, 201)
             self.assertEqual(r.json()["resultados"][0]["codigo"], "PAL-26-14-A-IN-C-PLA-001")
+
+    def test_previsualizar_y_defaults_inteligentes_sin_consumir_consecutivo(self):
+        from django.utils.timezone import now
+
+        anio_actual = str(now().year)
+        aa = anio_actual[-2:]
+        with con_organizacion("100"):
+            crear_o_actualizar_segmento(
+                tipo="proyecto",
+                codigo="14",
+                nombre="Planta Norte",
+                codigo_shell="P-014",
+            )
+        with servicio_simulado(self.auths):
+            # Previsualizar sin anio, sin subproyecto y sin motivo
+            r_prev = self._post_firmado(
+                "/api/servicios/generar-codigos/previsualizar/",
+                {
+                    "items": [
+                        {
+                            "proyecto_shell_codigo": "P-014",
+                            "departamento": "IN",
+                            "disciplina_shell": "CIV",
+                            "tipo_documento": "PLA",
+                        }
+                    ]
+                },
+            )
+            self.assertEqual(r_prev.status_code, 200)
+            prev = r_prev.json()["previsualizaciones"][0]
+            self.assertEqual(prev["codigo_tentativo"], f"PAL-{aa}-14-0-IN-C-PLA-001")
+            self.assertEqual(prev["anio"], anio_actual)
+            self.assertEqual(prev["subproyecto"], "0")
+            self.assertEqual(prev["etiquetas"]["proyecto"], "Planta Norte")
+            self.assertEqual(prev["etiquetas"]["tipo_documento"], "Plano")
+
+            # Generar después de previsualizar confirma que el consecutivo sigue en 001
+            r_gen = self._post_firmado(
+                "/api/servicios/generar-codigos/generar/",
+                {
+                    "actor_persona_id": "10",
+                    "items": [
+                        {
+                            "proyecto_shell_codigo": "P-014",
+                            "departamento": "IN",
+                            "disciplina_shell": "CIV",
+                            "tipo_documento": "PLA",
+                            "motivo": "Generación con defaults inteligentes",
+                            "clave_idempotencia": "defaults-1",
+                        }
+                    ],
+                },
+            )
+            self.assertEqual(r_gen.status_code, 201)
+            res = r_gen.json()["resultados"][0]
+            self.assertEqual(res["codigo"], f"PAL-{aa}-14-0-IN-C-PLA-001")
+            self.assertEqual(res["etiquetas"]["proyecto"], "Planta Norte")

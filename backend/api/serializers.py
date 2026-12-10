@@ -4,9 +4,9 @@ from rest_framework import serializers
 
 
 class ItemServicioSerializer(serializers.Serializer):
-    anio = serializers.CharField(max_length=4)
+    anio = serializers.CharField(max_length=4, required=False, allow_blank=True, default="")
     numero_proyecto = serializers.CharField(max_length=10, required=False, allow_blank=True, default="")
-    subproyecto = serializers.CharField(max_length=10)
+    subproyecto = serializers.CharField(max_length=10, required=False, allow_blank=True, default="")
     departamento = serializers.CharField(max_length=10)
     disciplina = serializers.CharField(max_length=10, required=False, allow_blank=True, default="")
     disciplina_shell = serializers.CharField(max_length=20, required=False, allow_blank=True, default="")
@@ -24,6 +24,15 @@ class ItemServicioSerializer(serializers.Serializer):
                         f"No se permite indicar «{prohibido}»: la sigla es fija para tu organización."
                     )
         return super().to_internal_value(data)
+
+
+class ItemPrevisualizarServicioSerializer(ItemServicioSerializer):
+    motivo = serializers.CharField(max_length=1000, required=False, allow_blank=True, default="")
+
+
+class PrevisualizarServicioSerializer(serializers.Serializer):
+    v = serializers.ChoiceField(choices=[1], default=1, required=False)
+    items = serializers.ListField(child=ItemPrevisualizarServicioSerializer(), min_length=1, max_length=200)
 
 
 class LoteCodigosServicioSerializer(serializers.Serializer):

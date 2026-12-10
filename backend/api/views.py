@@ -19,6 +19,7 @@ from registro.services import (
     anular_lote_servicio,
     confirmar_lote,
     consultar_codigos_exactos,
+    previsualizar_lote,
     reservar_o_generar_lote,
 )
 
@@ -27,6 +28,7 @@ from .serializers import (
     ConfirmarServicioSerializer,
     ConsultarServicioSerializer,
     LoteCodigosServicioSerializer,
+    PrevisualizarServicioSerializer,
 )
 from .services.bitacora import registrar_llamada
 
@@ -49,6 +51,27 @@ class CatalogosServicioView(ServicioBaseView):
                 "organizacion_id": ctx.organizacion_id,
                 "sigla": sigla,
                 "segmentos": segmentos,
+            }
+        )
+
+
+class PrevisualizarServicioView(ServicioBaseView):
+    def post(self, request):
+        ctx = request.cereipo_servicio
+        serializer = PrevisualizarServicioSerializer(data=request.data)
+        if not serializer.is_valid():
+            raise ErrorNegocio("Payload inválido.", "datos-invalidos", 400, extra={"detalles": serializer.errors})
+        d = serializer.validated_data
+        resultado = previsualizar_lote(d["items"])
+        cant = len(resultado["previsualizaciones"])
+        transaction.on_commit(
+            lambda: registrar_llamada(ctx=ctx, operacion="previsualizar", estado_http=200, cantidad=cant)
+        )
+        return Response(
+            {
+                "v": 1,
+                "sigla": resultado["sigla"],
+                "previsualizaciones": resultado["previsualizaciones"],
             }
         )
 

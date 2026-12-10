@@ -1,18 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
-  AlertTriangle,
+  ArrowLeft,
   ArrowRight,
-  Building2,
   Check,
   CheckCircle2,
   Copy,
-  CopyPlus,
-  FolderKanban,
-  Layers,
   ListChecks,
   Plus,
-  ShieldCheck,
-  Trash2,
 } from 'lucide-react'
 import { BannerSinSigla } from '../../components/BannerSinSigla'
 import { esValorGeneral } from '../../components/motorCodigosInfo'
@@ -28,7 +22,7 @@ import { catalogosApi } from '../../services/catalogos'
 import { registroApi, type ItemGenerar } from '../../services/registro'
 import type { CatalogosAgrupados, Segmento } from '../../types/catalogos'
 import type { CodigoItem, PrevisualizacionItem } from '../../types/registro'
-import { Aviso, Boton, Dialogo } from '../../ui/componentes'
+import { Aviso, Boton } from '../../ui/componentes'
 import { SelectorBuscable, type OpcionSelector } from '../../ui/SelectorBuscable'
 
 const CLAVE_ULTIMO = 'cereipo-codigos-ultimo-uso'
@@ -42,14 +36,14 @@ function leerUltimoUso(): Partial<Pick<ItemGenerar, 'departamento' | 'disciplina
   }
 }
 
-function guardarUltimoUso(fila: ItemGenerar) {
+function guardarUltimoUso(item: ItemGenerar) {
   try {
     window.localStorage.setItem(
       CLAVE_ULTIMO,
       JSON.stringify({
-        departamento: fila.departamento,
-        disciplina: fila.disciplina,
-        tipo_documento: fila.tipo_documento,
+        departamento: item.departamento,
+        disciplina: item.disciplina,
+        tipo_documento: item.tipo_documento,
       }),
     )
   } catch {
@@ -68,11 +62,7 @@ function encontrarCodigoGeneral(lista: Segmento[], fallback: string): string {
   return lista.find((s) => esValorGeneral(s.codigo))?.codigo ?? lista[0]?.codigo ?? fallback
 }
 
-function encontrarPrimerProyectoEspecifico(lista: Segmento[]): string {
-  return lista.find((s) => !esValorGeneral(s.codigo))?.codigo ?? lista[0]?.codigo ?? '01'
-}
-
-function crearFilaInicial(catalogos: CatalogosAgrupados, iniciarGeneral = false): ItemGenerar {
+function crearFormularioInicial(catalogos: CatalogosAgrupados): ItemGenerar {
   const ult = leerUltimoUso()
   const proyGen = encontrarCodigoGeneral(catalogos.proyecto, '00')
   const subGen = encontrarCodigoGeneral(catalogos.subproyecto, '0')
@@ -82,8 +72,8 @@ function crearFilaInicial(catalogos: CatalogosAgrupados, iniciarGeneral = false)
 
   return {
     anio: String(new Date().getFullYear()),
-    numero_proyecto: iniciarGeneral ? proyGen : (catalogos.proyecto[0]?.codigo ?? '00'),
-    subproyecto: iniciarGeneral ? subGen : (catalogos.subproyecto[0]?.codigo ?? '0'),
+    numero_proyecto: proyGen,
+    subproyecto: subGen,
     departamento: tieneDepto
       ? ult.departamento!
       : (catalogos.departamento.find((d) => d.codigo === 'IN')?.codigo ?? catalogos.departamento[0]?.codigo ?? 'IN'),
@@ -98,22 +88,21 @@ function crearFilaInicial(catalogos: CatalogosAgrupados, iniciarGeneral = false)
   }
 }
 
+type Paso = 'datos' | 'preview' | 'exito'
+
 export function GeneradorPage({ ir }: { ir: (ruta: string) => void }) {
   const { configOrg, recargarConfigOrg, puede } = useIdentidad()
   const { notificar } = useAvisos()
-  const iniciarGeneral = useMemo(() => new URLSearchParams(window.location.search).get('general') === '1', [])
 
   const [catalogos, setCatalogos] = useState<CatalogosAgrupados>(CATALOGO_ORIGINAL)
-  const [modoLote, setModoLote] = useState(false)
-  const [filas, setFilas] = useState<ItemGenerar[]>(() => [crearFilaInicial(CATALOGO_ORIGINAL, iniciarGeneral)])
-  const [previewsAuto, setPreviewsAuto] = useState<PrevisualizacionItem[] | null>(null)
-  const [calculandoAuto, setCalculandoAuto] = useState(false)
-  const [confirmandoModal, setConfirmandoModal] = useState<PrevisualizacionItem[] | null>(null)
-  const [generados, setGenerados] = useState<CodigoItem[] | null>(null)
+  const [form, setForm] = useState<ItemGenerar>(() => crearFormularioInicial(CATALOGO_ORIGINAL))
+  const [paso, setPaso] = useState<Paso>('datos')
+  const [preview, setPreview] = useState<PrevisualizacionItem | null>(null)
+  const [generado, setGenerado] = useState<CodigoItem | null>(null)
   const [advertencia, setAdvertencia] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
-  const [copiadoId, setCopiadoId] = useState<string | null>(null)
+  const [copiado, setCopiado] = useState(false)
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -135,7 +124,7 @@ export function GeneradorPage({ ir }: { ir: (ruta: string) => void }) {
         const resuelto = resolverCatalogoConOriginal(segmentos)
         if (!cancelado) {
           setCatalogos(resuelto)
-          setFilas([crearFilaInicial(resuelto, iniciarGeneral)])
+          setForm(crearFormularioInicial(resuelto))
         }
       } catch (e: unknown) {
         if (e instanceof Error && e.name === 'AbortError') return
@@ -147,107 +136,28 @@ export function GeneradorPage({ ir }: { ir: (ruta: string) => void }) {
       cancelado = true
       ctrl.abort()
     }
-  }, [iniciarGeneral, puede])
+  }, [puede])
 
-  // Previsualización automática en segundo plano (sin bloquear contador) para ver el consecutivo real
-  const firmaSegmentos = useMemo(
-    () =>
-      filas
-        .map(
-          (f) =>
-            `${f.anio}|${f.numero_proyecto}|${f.subproyecto}|${f.departamento}|${f.disciplina}|${f.tipo_documento}`,
-        )
-        .join(';'),
-    [filas],
-  )
-
-  useEffect(() => {
-    if (!configOrg?.configurada || generados) return
-    let cancelado = false
-    const id = window.setTimeout(() => {
-      setCalculandoAuto(true)
-      registroApi
-        .previsualizar(filas)
-        .then((r) => {
-          if (!cancelado) setPreviewsAuto(r.previsualizaciones)
-        })
-        .catch(() => {
-          if (!cancelado) setPreviewsAuto(null)
-        })
-        .finally(() => {
-          if (!cancelado) setCalculandoAuto(false)
-        })
-    }, 280)
-    return () => {
-      cancelado = true
-      window.clearTimeout(id)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firmaSegmentos, configOrg?.configurada, generados])
-
-  function actualizarFila(idx: number, campo: keyof ItemGenerar, valor: string) {
+  function actualizarCampo(campo: keyof ItemGenerar, valor: string) {
     setError('')
-    setGenerados(null)
-    setFilas((prev) =>
-      prev.map((f, i) =>
-        i === idx
-          ? {
-              ...f,
-              [campo]: valor,
-              clave_idempotencia: campo === 'motivo' ? f.clave_idempotencia : nuevaClaveIdempotencia(),
-            }
-          : f,
-      ),
-    )
+    setForm((prev) => ({
+      ...prev,
+      [campo]: valor,
+      clave_idempotencia: campo === 'motivo' ? prev.clave_idempotencia : nuevaClaveIdempotencia(),
+    }))
   }
 
-  function aplicarAlcanceGeneral(idx: number, activarGeneral: boolean) {
-    setError('')
-    setGenerados(null)
-    const proyGen = encontrarCodigoGeneral(catalogos.proyecto, '00')
-    const subGen = encontrarCodigoGeneral(catalogos.subproyecto, '0')
-    const proyEsp = encontrarPrimerProyectoEspecifico(catalogos.proyecto)
-    setFilas((prev) =>
-      prev.map((f, i) => {
-        if (i !== idx) return f
-        return {
-          ...f,
-          numero_proyecto: activarGeneral ? proyGen : esValorGeneral(f.numero_proyecto) ? proyEsp : f.numero_proyecto,
-          subproyecto: activarGeneral ? subGen : f.subproyecto,
-          clave_idempotencia: nuevaClaveIdempotencia(),
-        }
-      }),
-    )
-  }
-
-  function agregarFila() {
-    setFilas((prev) => [...prev, crearFilaInicial(catalogos, iniciarGeneral)])
-  }
-
-  function duplicarFila(idx: number) {
-    setFilas((prev) => {
-      const base = prev[idx]
-      if (!base) return prev
-      return [
-        ...prev.slice(0, idx + 1),
-        { ...base, motivo: base.motivo ? `${base.motivo} (copia)` : '', clave_idempotencia: nuevaClaveIdempotencia() },
-        ...prev.slice(idx + 1),
-      ]
-    })
-  }
-
-  function quitarFila(idx: number) {
-    setFilas((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev))
-  }
-
-  async function abrirConfirmacion(e: FormEvent) {
+  async function solicitarVistaPrevia(e: FormEvent) {
     e.preventDefault()
     setError('')
     setEnviando(true)
     try {
-      const r = await registroApi.previsualizar(filas)
-      setPreviewsAuto(r.previsualizaciones)
-      setConfirmandoModal(r.previsualizaciones)
+      const r = await registroApi.previsualizar([form])
+      const item = r.previsualizaciones[0]
+      if (!item) throw new Error('No se pudo calcular la vista previa.')
+      setPreview(item)
+      setPaso('preview')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -255,38 +165,51 @@ export function GeneradorPage({ ir }: { ir: (ruta: string) => void }) {
     }
   }
 
-  async function ejecutarGeneracion() {
-    setEnviando(true)
+  async function confirmarYGuardar(e: FormEvent) {
+    e.preventDefault()
+    if (!form.motivo?.trim()) {
+      setError('Indica el motivo o asunto antes de guardar.')
+      return
+    }
     setError('')
+    setEnviando(true)
     try {
-      const r = await registroApi.generar(filas)
-      if (filas[0]) guardarUltimoUso(filas[0])
-      setConfirmandoModal(null)
-      setGenerados(r.resultados)
+      const r = await registroApi.generar([form])
+      const codigo = r.resultados[0]
+      if (!codigo) throw new Error('No se recibió el código generado.')
+      guardarUltimoUso(form)
+      setGenerado(codigo)
       setAdvertencia(r.advertencia_correo)
-      setFilas([crearFilaInicial(catalogos, iniciarGeneral)])
-      notificar(
-        r.resultados.length > 1 ? `${r.resultados.length} códigos generados` : 'Código generado',
-        r.resultados[0]?.codigo,
-        'ok',
-      )
+      setPreview(null)
+      setPaso('exito')
+      notificar('Código guardado', codigo.codigo, 'ok')
       if (!configOrg?.bloqueada_por_codigos) {
         void recargarConfigOrg()
       }
+      window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (err) {
-      setConfirmandoModal(null)
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setEnviando(false)
     }
   }
 
-  async function copiar(codigo: string, id: string) {
+  function reiniciarFormulario() {
+    setGenerado(null)
+    setPreview(null)
+    setAdvertencia(null)
+    setError('')
+    setCopiado(false)
+    setForm(crearFormularioInicial(catalogos))
+    setPaso('datos')
+  }
+
+  async function copiar(codigo: string) {
     try {
       await navigator.clipboard.writeText(codigo)
-      setCopiadoId(id)
+      setCopiado(true)
       notificar('Código copiado', codigo, 'ok')
-      window.setTimeout(() => setCopiadoId((p) => (p === id ? null : p)), 1600)
+      window.setTimeout(() => setCopiado(false), 1800)
     } catch {
       notificar('No se pudo copiar', 'Copia el código manualmente.', 'warn')
     }
@@ -314,259 +237,102 @@ export function GeneradorPage({ ir }: { ir: (ruta: string) => void }) {
   const nombreDe = (tipo: keyof CatalogosAgrupados, cod: string) =>
     catalogos[tipo].find((s) => s.codigo === cod)?.nombre ?? cod
 
-  const sigla = configOrg?.configurada ? configOrg.sigla : 'SIGLA'
-  const fila0 = filas[0]
-  const preview0 = previewsAuto?.[0]
-  const codigoVivo = fila0
-    ? `${sigla}-${fila0.anio.slice(-2)}-${fila0.numero_proyecto}-${fila0.subproyecto}-${fila0.departamento}-${fila0.disciplina}-${fila0.tipo_documento}-${
-        preview0 ? String(preview0.consecutivo_tentativo).padStart(3, '0') : '•••'
-      }`
-    : ''
+  const resumenEnCurso = [
+    `Año: ${form.anio}`,
+    `Proyecto: ${form.numero_proyecto} (${nombreDe('proyecto', form.numero_proyecto)})`,
+    `Subproyecto: ${form.subproyecto}`,
+    `Depto: ${nombreDe('departamento', form.departamento)}`,
+    `Disciplina: ${nombreDe('disciplina', form.disciplina)}`,
+    `Tipo: ${nombreDe('tipo_documento', form.tipo_documento)}`,
+  ].join(' · ')
 
   return (
-    <section className="pagina-clean pagina-estrecha">
+    <section className="pagina-clean gen-paso-wrap">
       <header className="cabecera-clean">
         <div>
           <h1>Generar código</h1>
-          <p className="tenue">Arma tu código y verifica el resultado antes de confirmarlo.</p>
-        </div>
-        <div className="tabs" role="tablist" aria-label="Modo de generación">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={!modoLote}
-            className="tab"
-            onClick={() => {
-              setModoLote(false)
-              setFilas((f) => [f[0] || crearFilaInicial(catalogos, iniciarGeneral)])
-            }}
-          >
-            Individual
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={modoLote}
-            className="tab"
-            onClick={() => setModoLote(true)}
-          >
-            <Layers size={15} aria-hidden="true" />
-            En lote ({filas.length})
-          </button>
+          <p className="tenue">
+            {paso === 'datos' &&
+              'Completa los campos y genera la vista previa para verificar el código antes de guardarlo.'}
+            {paso === 'preview' && 'Verifica cada segmento y escribe el motivo para confirmar y guardar.'}
+            {paso === 'exito' && 'El código quedó registrado en el historial de tu organización.'}
+          </p>
         </div>
       </header>
 
       <BannerSinSigla alIrACatalogos={() => ir('/catalogos/')} />
 
-      {generados ? (
-        <div className="surface-clean gen-exito">
-          <div className="exito-cabecera">
-            <span className="exito-sello">
-              <CheckCircle2 aria-hidden="true" />
-            </span>
-            <div>
-              <h2>{generados.length === 1 ? 'Código emitido' : `${generados.length} códigos emitidos`}</h2>
-              <p className="tenue">Ya está registrado y disponible en el historial de tu organización.</p>
-            </div>
+      {paso === 'datos' && (
+        <div className="surface-clean gen-card">
+          <div className="gen-hint-live" aria-live="polite" role="status">
+            <span className="gen-hint-live-titulo">Selección en curso</span>
+            <p className="gen-hint-live-texto">{resumenEnCurso}</p>
           </div>
 
-          {advertencia && <Aviso tono="warn">{advertencia}</Aviso>}
-
-          <ul className="exito-lista">
-            {generados.map((g) => (
-              <li key={g.id} className="exito-item">
-                <div>
-                  <div className="exito-codigo">{g.codigo}</div>
-                  <p className="exito-motivo">{g.motivo}</p>
-                </div>
-                <Boton variante="secondary" tamano="sm" onClick={() => copiar(g.codigo, g.id)}>
-                  {copiadoId === g.id ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-                  {copiadoId === g.id ? 'Copiado' : 'Copiar'}
-                </Boton>
-              </li>
-            ))}
-          </ul>
-
-          <div className="fila-botones" style={{ marginTop: 18 }}>
-            <Boton
-              variante="primary"
-              onClick={() => ir(`/registro/?codigo=${encodeURIComponent(generados[0]?.codigo ?? '')}`)}
-            >
-              <ListChecks aria-hidden="true" />
-              Ver en el registro
-            </Boton>
-            <Boton
-              variante="secondary"
-              onClick={() => {
-                setGenerados(null)
-                setAdvertencia(null)
-              }}
-            >
-              <Plus aria-hidden="true" />
-              Generar otro
-            </Boton>
-          </div>
-        </div>
-      ) : (
-        <div className="surface-clean gen-canvas">
-          {/* Código estimado en tiempo real (en modo individual) */}
-          {!modoLote && fila0 && (
-            <div className="gen-live-strip">
-              <span className="gen-live-label">
-                Código estimado {calculandoAuto ? '· calculando consecutivo…' : ''}
-              </span>
-              <div className={`gen-live-code ${calculandoAuto ? 'is-cargando' : ''}`}>{codigoVivo}</div>
-              <span className="gen-live-meta">
-                {esValorGeneral(fila0.numero_proyecto)
-                  ? 'Código general (00) · No pertenece a ningún proyecto'
-                  : `${nombreDe('proyecto', fila0.numero_proyecto)} · Subproyecto ${fila0.subproyecto}`}
-                {' · '}
-                {nombreDe('departamento', fila0.departamento)} · {nombreDe('disciplina', fila0.disciplina)} ·{' '}
-                {nombreDe('tipo_documento', fila0.tipo_documento)}
-              </span>
+          <form onSubmit={solicitarVistaPrevia} className="gen-form gen-stack">
+            <div className="field">
+              <span className="field-label">Año</span>
+              <SelectorBuscable
+                etiqueta="Año"
+                valor={form.anio}
+                opciones={opcionesAnio}
+                buscable={false}
+                alCambiar={(v) => actualizarCampo('anio', v)}
+              />
+              <span className="field-help">Año del proyecto o del documento.</span>
             </div>
-          )}
 
-          <form onSubmit={abrirConfirmacion} className="gen-form">
-            {filas.map((fila, idx) => {
-              const esGeneral = esValorGeneral(fila.numero_proyecto) && esValorGeneral(fila.subproyecto)
-              const previewFila = previewsAuto?.[idx]
+            <div className="field">
+              <span className="field-label">Proyecto</span>
+              <SelectorBuscable
+                etiqueta="Proyecto"
+                valor={form.numero_proyecto}
+                opciones={opcionesProyecto}
+                alCambiar={(v) => actualizarCampo('numero_proyecto', v)}
+              />
+              <span className="field-help">Identificador del proyecto. Usa 00 para asuntos generales.</span>
+            </div>
 
-              return (
-                <div key={idx} className={modoLote ? 'gen-lote-fila' : 'gen-campos-grupo'}>
-                  <div className="gen-alcance-bar">
-                    <div className="alcance-pills" role="group" aria-label="Tipo de alcance">
-                      <button
-                        type="button"
-                        className={`chip ${esGeneral ? 'is-on' : ''}`}
-                        onClick={() => aplicarAlcanceGeneral(idx, true)}
-                      >
-                        <Building2 size={13} aria-hidden="true" />
-                        General (00)
-                      </button>
-                      <button
-                        type="button"
-                        className={`chip ${!esValorGeneral(fila.numero_proyecto) ? 'is-on' : ''}`}
-                        onClick={() => aplicarAlcanceGeneral(idx, false)}
-                      >
-                        <FolderKanban size={13} aria-hidden="true" />
-                        De proyecto
-                      </button>
-                    </div>
+            <div className="field">
+              <span className="field-label">Subproyecto</span>
+              <SelectorBuscable
+                etiqueta="Subproyecto"
+                valor={form.subproyecto}
+                opciones={opcionesSubproyecto}
+                alCambiar={(v) => actualizarCampo('subproyecto', v)}
+              />
+              <span className="field-help">Letra o 0 cuando no aplique subproyecto.</span>
+            </div>
 
-                    {modoLote && (
-                      <div className="fila-lote-acciones">
-                        <span className="codigo-texto" style={{ fontSize: 12.5 }}>
-                          {previewFila?.codigo_tentativo ??
-                            `${sigla}-${fila.anio.slice(-2)}-${fila.numero_proyecto}-${fila.subproyecto}-${fila.departamento}-${fila.disciplina}-${fila.tipo_documento}-•••`}
-                        </span>
-                        <button
-                          type="button"
-                          className="btn-icono btn-icono-sm"
-                          onClick={() => duplicarFila(idx)}
-                          title="Duplicar fila"
-                          aria-label="Duplicar fila"
-                        >
-                          <CopyPlus aria-hidden="true" />
-                        </button>
-                        {filas.length > 1 && (
-                          <button
-                            type="button"
-                            className="btn-icono btn-icono-sm"
-                            style={{ color: 'var(--danger-fg)' }}
-                            onClick={() => quitarFila(idx)}
-                            title="Quitar fila"
-                            aria-label="Quitar fila"
-                          >
-                            <Trash2 aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
+            <div className="field">
+              <span className="field-label">Departamento</span>
+              <SelectorBuscable
+                etiqueta="Departamento"
+                valor={form.departamento}
+                opciones={opcionesDepto}
+                alCambiar={(v) => actualizarCampo('departamento', v)}
+              />
+            </div>
 
-                  <div className="gen-grid">
-                    <div className="field">
-                      <span className="field-label">Año</span>
-                      <SelectorBuscable
-                        etiqueta="Año"
-                        valor={fila.anio}
-                        opciones={opcionesAnio}
-                        buscable={false}
-                        alCambiar={(v) => actualizarFila(idx, 'anio', v)}
-                      />
-                    </div>
+            <div className="field">
+              <span className="field-label">Disciplina</span>
+              <SelectorBuscable
+                etiqueta="Disciplina"
+                valor={form.disciplina}
+                opciones={opcionesDisciplina}
+                alCambiar={(v) => actualizarCampo('disciplina', v)}
+              />
+            </div>
 
-                    <div className="field">
-                      <span className="field-label">N.º Proyecto</span>
-                      <SelectorBuscable
-                        etiqueta="Proyecto"
-                        valor={fila.numero_proyecto}
-                        opciones={opcionesProyecto}
-                        alCambiar={(v) => actualizarFila(idx, 'numero_proyecto', v)}
-                      />
-                      <span className="field-help">Usa 00 si es un código general sin proyecto.</span>
-                    </div>
-
-                    <div className="field">
-                      <span className="field-label">Subproyecto</span>
-                      <SelectorBuscable
-                        etiqueta="Subproyecto"
-                        valor={fila.subproyecto}
-                        opciones={opcionesSubproyecto}
-                        alCambiar={(v) => actualizarFila(idx, 'subproyecto', v)}
-                      />
-                      <span className="field-help">Usa 0 cuando no aplique subproyecto.</span>
-                    </div>
-
-                    <div className="field">
-                      <span className="field-label">Departamento</span>
-                      <SelectorBuscable
-                        etiqueta="Departamento"
-                        valor={fila.departamento}
-                        opciones={opcionesDepto}
-                        alCambiar={(v) => actualizarFila(idx, 'departamento', v)}
-                      />
-                    </div>
-
-                    <div className="field">
-                      <span className="field-label">Disciplina</span>
-                      <SelectorBuscable
-                        etiqueta="Disciplina"
-                        valor={fila.disciplina}
-                        opciones={opcionesDisciplina}
-                        alCambiar={(v) => actualizarFila(idx, 'disciplina', v)}
-                      />
-                    </div>
-
-                    <div className="field">
-                      <span className="field-label">Tipo de documento</span>
-                      <SelectorBuscable
-                        etiqueta="Tipo de documento"
-                        valor={fila.tipo_documento}
-                        opciones={opcionesTipo}
-                        alCambiar={(v) => actualizarFila(idx, 'tipo_documento', v)}
-                      />
-                    </div>
-                  </div>
-
-                  <label className="field">
-                    <span className="field-label">Motivo / Asunto</span>
-                    <input
-                      type="text"
-                      value={fila.motivo || ''}
-                      onChange={(e) => actualizarFila(idx, 'motivo', e.target.value)}
-                      placeholder={
-                        esGeneral
-                          ? 'Ej. Procedimiento general de control documental'
-                          : 'Ej. Plano de cimentación edificio norte'
-                      }
-                      required
-                    />
-                  </label>
-                </div>
-              )
-            })}
+            <div className="field">
+              <span className="field-label">Tipo de documento</span>
+              <SelectorBuscable
+                etiqueta="Tipo de documento"
+                valor={form.tipo_documento}
+                opciones={opcionesTipo}
+                alCambiar={(v) => actualizarCampo('tipo_documento', v)}
+              />
+            </div>
 
             {error && (
               <Aviso tono="error" className="aviso-sacudir">
@@ -574,23 +340,15 @@ export function GeneradorPage({ ir }: { ir: (ruta: string) => void }) {
               </Aviso>
             )}
 
-            <div className="gen-footer">
-              <div>
-                {modoLote && (
-                  <Boton type="button" variante="secondary" tamano="sm" onClick={agregarFila}>
-                    <Plus aria-hidden="true" />
-                    Agregar otra fila
-                  </Boton>
-                )}
-              </div>
+            <div className="gen-paso-acciones">
               <Boton
                 type="submit"
                 variante="primary"
                 cargando={enviando}
                 disabled={enviando || !configOrg?.configurada}
+                style={{ width: '100%', justifyContent: 'center' }}
               >
-                <ShieldCheck aria-hidden="true" />
-                {modoLote ? `Revisar y generar (${filas.length})` : 'Revisar y generar'}
+                {enviando ? 'Generando vista previa…' : 'Generar vista previa'}
                 <ArrowRight className="btn-flecha" aria-hidden="true" />
               </Boton>
             </div>
@@ -598,66 +356,139 @@ export function GeneradorPage({ ir }: { ir: (ruta: string) => void }) {
         </div>
       )}
 
-      {/* Diálogo de verificación obligatoria antes de consumir el consecutivo */}
-      <Dialogo
-        abierto={Boolean(confirmandoModal)}
-        alCerrar={() => !enviando && setConfirmandoModal(null)}
-        tamano={confirmandoModal && confirmandoModal.length > 1 ? 'lg' : 'md'}
-        titulo={
-          confirmandoModal && confirmandoModal.length > 1
-            ? `Confirmar generación de ${confirmandoModal.length} códigos`
-            : 'Verifica el código antes de generarlo'
-        }
-        descripcion="Revisa que cada segmento sea el correcto. Una vez generado, el consecutivo se consume de forma definitiva y no se puede borrar."
-        acciones={
-          <>
-            <Boton variante="secondary" onClick={() => setConfirmandoModal(null)} disabled={enviando}>
-              Volver y corregir
-            </Boton>
-            <Boton variante="primary" cargando={enviando} disabled={enviando} onClick={ejecutarGeneracion}>
-              <Check aria-hidden="true" />
-              {enviando ? 'Generando…' : 'Sí, generar código'}
-            </Boton>
-          </>
-        }
-      >
-        {confirmandoModal && (
-          <div className="confirm-lista">
-            {confirmandoModal.map((item, i) => (
-              <div key={i} className="confirm-item">
-                <div className="confirm-codigo">{item.codigo_tentativo}</div>
-                <p className="confirm-motivo">{filas[i]?.motivo}</p>
-                <div className="confirm-desglose">
-                  <span>
-                    <b>Proyecto:</b>{' '}
-                    {esValorGeneral(item.numero_proyecto)
-                      ? '00 (General, sin proyecto)'
-                      : `${item.numero_proyecto} · ${nombreDe('proyecto', item.numero_proyecto)}`}
-                  </span>
-                  <span>
-                    <b>Subproyecto:</b> {item.subproyecto}
-                  </span>
-                  <span>
-                    <b>Depto:</b> {nombreDe('departamento', item.departamento)}
-                  </span>
-                  <span>
-                    <b>Disciplina:</b> {nombreDe('disciplina', item.disciplina)}
-                  </span>
-                  <span>
-                    <b>Tipo:</b> {nombreDe('tipo_documento', item.tipo_documento)}
-                  </span>
-                </div>
-              </div>
-            ))}
-
-            <Aviso tono="warn">
-              <AlertTriangle style={{ display: 'none' }} aria-hidden="true" />
-              Si te equivocas después de generar, solo podrás anular el código y ese número consecutivo no se volverá a
-              usar.
-            </Aviso>
+      {paso === 'preview' && preview && (
+        <div className="surface-clean gen-card">
+          <div className="gen-preview-head">
+            <span className="gen-live-label">Vista previa</span>
+            <div className="gen-preview-codigo" aria-live="polite">
+              {preview.codigo_tentativo}
+            </div>
+            <p className="gen-live-meta">
+              Calculado con el consecutivo actual. Una vez guardado, el consecutivo no se puede reutilizar.
+            </p>
           </div>
-        )}
-      </Dialogo>
+
+          <div className="gen-form">
+            <dl className="gen-resumen-lista">
+              <div>
+                <dt>Año</dt>
+                <dd>{preview.anio}</dd>
+              </div>
+              <div>
+                <dt>Proyecto</dt>
+                <dd>
+                  {preview.numero_proyecto} · {nombreDe('proyecto', preview.numero_proyecto)}
+                </dd>
+              </div>
+              <div>
+                <dt>Subproyecto</dt>
+                <dd>
+                  {preview.subproyecto} · {nombreDe('subproyecto', preview.subproyecto)}
+                </dd>
+              </div>
+              <div>
+                <dt>Departamento</dt>
+                <dd>
+                  {preview.departamento} · {nombreDe('departamento', preview.departamento)}
+                </dd>
+              </div>
+              <div>
+                <dt>Disciplina</dt>
+                <dd>
+                  {preview.disciplina} · {nombreDe('disciplina', preview.disciplina)}
+                </dd>
+              </div>
+              <div>
+                <dt>Tipo de documento</dt>
+                <dd>
+                  {preview.tipo_documento} · {nombreDe('tipo_documento', preview.tipo_documento)}
+                </dd>
+              </div>
+            </dl>
+
+            <form onSubmit={confirmarYGuardar} className="gen-stack">
+              <label className="field">
+                <span className="field-label">Motivo o asunto *</span>
+                <textarea
+                  rows={3}
+                  value={form.motivo || ''}
+                  onChange={(e) => actualizarCampo('motivo', e.target.value)}
+                  placeholder="Ej.: Entrega de planos de tubería revisión B…"
+                  required
+                  autoFocus
+                />
+                <span className="field-help">Este texto quedará asociado al código en el registro y las notificaciones.</span>
+              </label>
+
+              {error && (
+                <Aviso tono="error" className="aviso-sacudir">
+                  {error}
+                </Aviso>
+              )}
+
+              <div className="gen-footer">
+                <Boton
+                  type="button"
+                  variante="secondary"
+                  disabled={enviando}
+                  onClick={() => {
+                    setError('')
+                    setPaso('datos')
+                  }}
+                >
+                  <ArrowLeft size={15} aria-hidden="true" />
+                  Volver a editar datos
+                </Boton>
+                <Boton type="submit" variante="primary" cargando={enviando} disabled={enviando}>
+                  <Check size={16} aria-hidden="true" />
+                  {enviando ? 'Guardando…' : 'Confirmar y guardar'}
+                </Boton>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {paso === 'exito' && generado && (
+        <div className="surface-clean gen-exito">
+          <div className="exito-cabecera">
+            <span className="exito-sello">
+              <CheckCircle2 aria-hidden="true" />
+            </span>
+            <div>
+              <h2>Código guardado</h2>
+              <p className="tenue">Ya está disponible en el registro de tu organización.</p>
+            </div>
+          </div>
+
+          {advertencia && <Aviso tono="warn">{advertencia}</Aviso>}
+
+          <div className="exito-item">
+            <div>
+              <div className="exito-codigo">{generado.codigo}</div>
+              <p className="exito-motivo">{generado.motivo}</p>
+            </div>
+            <Boton variante="secondary" tamano="sm" onClick={() => copiar(generado.codigo)}>
+              {copiado ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+              {copiado ? 'Copiado' : 'Copiar'}
+            </Boton>
+          </div>
+
+          <div className="fila-botones" style={{ marginTop: 18 }}>
+            <Boton variante="primary" onClick={reiniciarFormulario}>
+              <Plus aria-hidden="true" />
+              Generar otro código
+            </Boton>
+            <Boton
+              variante="secondary"
+              onClick={() => ir(`/registro/?codigo=${encodeURIComponent(generado.codigo)}`)}
+            >
+              <ListChecks aria-hidden="true" />
+              Ver en el registro
+            </Boton>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
