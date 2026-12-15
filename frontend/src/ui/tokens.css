@@ -11,33 +11,33 @@
 
   /* Superficies (armonizadas con el tinte Morado Pastel del módulo Códigos) */
   --bg: #FFFFFF;
-  --bg-soft: #F6F3FC;
+  --bg-soft: #F7F3FF;
   --surface: #FFFFFF;
-  --surface-2: #FAF8FE;
-  --surface-app: #FAF8FE;
-  --line: #E6E1F2;
-  --line-strong: #D5CCE9;
+  --surface-2: #FAF7FF;
+  --surface-app: #FAF7FF;
+  --line: #EAE1FB;
+  --line-strong: #DACBF8;
 
   /* Paleta pastel federada del módulo Códigos (derivada de --brand-purple #9883E5) */
-  --mod-tint: #F8F5FF;
-  --mod-50: #F3EFFC;
-  --mod-100: #E5DCFA;
-  --mod-200: #CFC0F5;
-  --mod-300: #B5A0EE;
-  --mod-500: #9883E5;
-  --mod-600: #6D4CC2;
-  --mod-700: #5738A8;
-  --mod-ring: 0 0 0 4px rgba(152, 131, 229, .22);
-  --mod-shadow: 0 1px 2px rgba(11, 27, 51, .05), 0 14px 32px -12px rgba(109, 76, 194, .22);
+  --mod-tint: #FAF7FF;
+  --mod-50: #F4EEFF;
+  --mod-100: #EAE0FE;
+  --mod-200: #DAC8FC;
+  --mod-300: #C6AEF8;
+  --mod-500: #B399F2;
+  --mod-600: #9883E5;
+  --mod-700: #7B63D4;
+  --mod-ring: 0 0 0 4px rgba(152, 131, 229, .24);
+  --mod-shadow: 0 1px 2px rgba(11, 27, 51, .04), 0 14px 32px -12px rgba(152, 131, 229, .28);
 
-  /* Acento activo del módulo (Morado Pastel accesible AA) */
-  --accent-50: #F3EFFC;
-  --accent-100: #E5DCFA;
-  --accent-300: #B5A0EE;
-  --accent-500: #9883E5;
-  --accent-600: #6D4CC2;
-  --accent-700: #5738A8;
-  --accent-light: #C8B9F6;
+  /* Acento activo del módulo (Morado Pastel) */
+  --accent-50: #F4EEFF;
+  --accent-100: #EAE0FE;
+  --accent-300: #C6AEF8;
+  --accent-500: #B399F2;
+  --accent-600: #9883E5;
+  --accent-700: #7B63D4;
+  --accent-light: #D9CBFB;
 
   /* Marca: verde = principal (Shell); cada módulo usa su propio color */
   --brand-green: #23CE6B;
@@ -86,8 +86,8 @@
   --shadow-md: 0 1px 2px rgba(11, 27, 51, .05), 0 8px 24px -8px rgba(11, 27, 51, .12);
   --shadow-lg: 0 2px 4px rgba(11, 27, 51, .04), 0 24px 48px -16px rgba(11, 27, 51, .18);
   --shadow-xl: 0 4px 8px rgba(11, 27, 51, .04), 0 40px 80px -24px rgba(11, 27, 51, .25);
-  --shadow-action: 0 1px 2px rgba(11, 27, 51, .10), 0 8px 20px -8px rgba(109, 76, 194, .48);
-  --ring-focus: 0 0 0 3px rgba(109, 76, 194, .20);
+  --shadow-action: 0 1px 2px rgba(11, 27, 51, .08), 0 8px 20px -8px rgba(152, 131, 229, .45);
+  --ring-focus: 0 0 0 3px rgba(152, 131, 229, .22);
   --ring-live: 0 0 0 4px rgba(152, 131, 229, .24);
   --ring-danger: 0 0 0 3px rgba(180, 35, 24, .15);
 

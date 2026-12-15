@@ -9,7 +9,7 @@ from django.db import IntegrityError, connection, transaction
 from django.utils.timezone import now
 
 from catalogos.services import (
-    marcar_proyecto_bloqueado,
+    marcar_segmentos_bloqueados,
     marcar_sigla_bloqueada,
     obtener_info_notificacion,
     obtener_sigla_obligatoria,
@@ -334,8 +334,24 @@ def reservar_o_generar_lote(
 
     if nuevos_para_correo:
         marcar_sigla_bloqueada()
-        for num_proy in {reg.numero_proyecto for reg, _ in nuevos_para_correo}:
-            marcar_proyecto_bloqueado(num_proy)
+        combinaciones = {
+            (
+                reg.numero_proyecto,
+                reg.subproyecto,
+                reg.departamento,
+                reg.disciplina,
+                reg.tipo_documento,
+            )
+            for reg, _ in nuevos_para_correo
+        }
+        for proy, sub, depto, disc, tipo_doc in combinaciones:
+            marcar_segmentos_bloqueados(
+                numero_proyecto=proy,
+                subproyecto=sub,
+                departamento=depto,
+                disciplina=disc,
+                tipo_documento=tipo_doc,
+            )
 
     if confirmar_inmediato and origen == CodigoRegistro.Origen.MANUAL and nuevos_para_correo:
         destino, habilitado = obtener_info_notificacion()

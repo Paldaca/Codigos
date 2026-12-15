@@ -341,3 +341,44 @@ class CatalogosTests(TestCase):
             )
             self.assertEqual(r.status_code, 201)
             self.assertEqual(r.json()["segmento"]["codigo"], "01")
+
+    def test_eliminar_segmento_y_subproyecto_sin_codigos(self):
+        from catalogos.models import CatalogoSegmento
+        from catalogos.services import eliminar_segmento, marcar_segmentos_bloqueados
+        from core.exceptions import ErrorNegocio
+
+        with con_organizacion("100"):
+            sembrar_catalogos_estandar()
+            proy = crear_o_actualizar_segmento(tipo="proyecto", codigo="06", nombre="Planta 6")
+            sub = crear_o_actualizar_segmento(
+                tipo="subproyecto", proyecto_codigo="06", codigo="A", nombre="Frente A"
+            )
+            depto = crear_o_actualizar_segmento(tipo="departamento", codigo="XX", nombre="Prueba")
+
+            # No se puede eliminar proyecto mientras tenga subproyectos propios
+            with self.assertRaises(ErrorNegocio) as exc_proy:
+                eliminar_segmento(segmento_id=proy.pk)
+            self.assertEqual(exc_proy.exception.codigo, "proyecto-con-subproyectos")
+
+            # Eliminar subproyecto sin códigos asociados sí funciona
+            res_sub = eliminar_segmento(segmento_id=sub.pk)
+            self.assertTrue(res_sub["eliminado"])
+            self.assertFalse(CatalogoSegmento.objects.filter(pk=sub.pk).exists())
+
+            # Si se bloquea por código emitido, ya no se puede eliminar
+            marcar_segmentos_bloqueados(
+                numero_proyecto="06",
+                subproyecto="0",
+                departamento="XX",
+                disciplina="C",
+                tipo_documento="PLA",
+            )
+            with self.assertRaises(ErrorNegocio) as exc_bloq:
+                eliminar_segmento(segmento_id=depto.pk)
+            self.assertEqual(exc_bloq.exception.codigo, "segmento-bloqueado-por-codigos")
+
+            # No se puede eliminar proyecto general 00 ni subproyecto global 0
+            seg00 = CatalogoSegmento.objects.get(tipo="proyecto", codigo="00")
+            with self.assertRaises(ErrorNegocio) as exc_base:
+                eliminar_segmento(segmento_id=seg00.pk)
+            self.assertEqual(exc_base.exception.codigo, "segmento-base-protegido")

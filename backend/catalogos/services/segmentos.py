@@ -815,6 +815,109 @@ def marcar_proyecto_bloqueado(numero_proyecto: str) -> None:
     ).update(bloqueado_por_codigos=True)
 
 
+def marcar_segmentos_bloqueados(
+    *,
+    numero_proyecto: str,
+    subproyecto: str,
+    departamento: str,
+    disciplina: str,
+    tipo_documento: str,
+) -> None:
+    """Marca como bloqueados los segmentos usados en un código emitido (D-19)."""
+    marcar_proyecto_bloqueado(numero_proyecto)
+
+    cod_proy = (numero_proyecto or "").strip().upper()
+    cod_sub = (subproyecto or "").strip().upper()
+    if cod_sub:
+        especifico = CatalogoSegmento.objects.filter(
+            tipo=CatalogoSegmento.Tipo.SUBPROYECTO,
+            proyecto_codigo=cod_proy,
+            codigo=cod_sub,
+        )
+        if especifico.exists():
+            especifico.filter(bloqueado_por_codigos=False).update(bloqueado_por_codigos=True)
+        else:
+            CatalogoSegmento.objects.filter(
+                tipo=CatalogoSegmento.Tipo.SUBPROYECTO,
+                proyecto_codigo="",
+                codigo=cod_sub,
+                bloqueado_por_codigos=False,
+            ).update(bloqueado_por_codigos=True)
+
+    for tipo_seg, valor in (
+        (CatalogoSegmento.Tipo.DEPARTAMENTO, departamento),
+        (CatalogoSegmento.Tipo.DISCIPLINA, disciplina),
+        (CatalogoSegmento.Tipo.TIPO_DOCUMENTO, tipo_documento),
+    ):
+        cod = (valor or "").strip().upper()
+        if cod:
+            CatalogoSegmento.objects.filter(
+                tipo=tipo_seg,
+                codigo=cod,
+                bloqueado_por_codigos=False,
+            ).update(bloqueado_por_codigos=True)
+
+
+@transaction.atomic
+def eliminar_segmento(
+    *,
+    segmento_id: int,
+    actor_persona_id: str = "",
+    actor_nombre: str = "",
+    motivo: str = "",
+) -> dict:
+    """Elimina un segmento del catálogo si no tiene códigos emitidos asociados ni hijos propios."""
+    org_id = organizacion_actual()
+    seg = CatalogoSegmento.objects.select_for_update().filter(pk=segmento_id).first()
+    if seg is None:
+        raise ErrorNegocio("Elemento no encontrado en el catálogo.", "no-encontrado", 404)
+
+    if seg.tipo == CatalogoSegmento.Tipo.PROYECTO and seg.codigo == "00":
+        raise ErrorNegocio("El proyecto general «00» no puede eliminarse.", "segmento-base-protegido", 409)
+    if seg.tipo == CatalogoSegmento.Tipo.SUBPROYECTO and not seg.proyecto_codigo and seg.codigo == "0":
+        raise ErrorNegocio("El subproyecto global «0» no puede eliminarse.", "segmento-base-protegido", 409)
+
+    if seg.bloqueado_por_codigos:
+        raise ErrorNegocio(
+            f"No se puede eliminar «{seg.codigo}» porque ya tiene códigos emitidos asociados.",
+            "segmento-bloqueado-por-codigos",
+            409,
+        )
+
+    if seg.tipo == CatalogoSegmento.Tipo.PROYECTO:
+        tiene_subproyectos = CatalogoSegmento.objects.filter(
+            tipo=CatalogoSegmento.Tipo.SUBPROYECTO,
+            proyecto_codigo=seg.codigo,
+        ).exists()
+        if tiene_subproyectos:
+            raise ErrorNegocio(
+                f"El proyecto «{seg.codigo}» tiene subproyectos propios; elimínalos primero.",
+                "proyecto-con-subproyectos",
+                409,
+            )
+
+    estado_previo = capturar_estado(seg, CAMPOS_SEGMENTO)
+    resumen = {
+        "eliminado": True,
+        "id": seg.pk,
+        "tipo": seg.tipo,
+        "proyecto_codigo": seg.proyecto_codigo,
+        "codigo": seg.codigo,
+        "nombre": seg.nombre,
+    }
+    registrar_cambio(
+        objeto=seg,
+        accion="eliminado",
+        actor_persona_id=actor_persona_id,
+        actor_nombre=actor_nombre,
+        cambios=calcular_cambios(estado_previo, {}),
+        motivo=motivo or f"Eliminación de {seg.tipo} {seg.codigo}",
+    )
+    seg.delete()
+    _publicar_al_confirmar(org_id)
+    return resumen
+
+
 def siguiente_numero_proyecto_libre() -> str:
     usados = set(
         CatalogoSegmento.objects.filter(tipo=CatalogoSegmento.Tipo.PROYECTO).values_list("codigo", flat=True)

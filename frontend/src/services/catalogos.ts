@@ -43,6 +43,12 @@ export const catalogosApi = {
     id: number,
     datos: Partial<Pick<Segmento, 'nombre' | 'codigo_shell' | 'orden' | 'activo'>> & { motivo?: string },
   ) => pedir<Segmento>('PATCH', `/api/catalogos/segmentos/${id}/`, datos),
+  eliminarSegmento: (id: number, motivo = '') =>
+    pedir<{ eliminado: boolean; id: number; tipo: TipoSegmento; codigo: string; nombre: string }>(
+      'DELETE',
+      `/api/catalogos/segmentos/${id}/`,
+      motivo ? { motivo } : undefined,
+    ),
   reasignarNumeroProyecto: (id: number, nuevo_codigo: string, motivo = '') =>
     pedir<Segmento>('POST', `/api/catalogos/segmentos/${id}/reasignar/`, { nuevo_codigo, motivo }),
   asignarProyectoShell: (datos: {

@@ -318,6 +318,42 @@ body {
 }
 
 /* ---------- Tabla limpia ---------- */
+.table-compacta {
+  min-width: 0;
+  width: 100%;
+}
+
+.table-compacta th,
+.table-compacta td {
+  padding: 9px 10px;
+}
+
+.table-compacta th:first-child,
+.table-compacta td:first-child {
+  padding-left: 14px;
+}
+
+.table-compacta th:last-child,
+.table-compacta td:last-child {
+  padding-right: 12px;
+  white-space: nowrap;
+}
+
+.btn-icono.es-primario {
+  background: var(--mod-600);
+  color: #fff;
+}
+
+.btn-icono.es-primario:hover:not(:disabled) {
+  background: var(--mod-700);
+  color: #fff;
+}
+
+.btn-icono.es-peligro:hover:not(:disabled) {
+  background: var(--danger-bg);
+  color: var(--danger-fg);
+}
+
 .table-clean-wrap {
   border: 0;
   border-top: 1px solid var(--line);
@@ -1532,7 +1568,7 @@ body {
 
 .config-maestro-detalle {
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
 }
 
 .config-panel-proyectos {
@@ -1540,10 +1576,22 @@ body {
   min-width: 0;
 }
 
+.config-panel-proyectos .buscador-bar {
+  padding: 12px 14px;
+  gap: 8px;
+}
+
+.config-panel-proyectos .search-protagonista {
+  min-width: 0;
+  max-width: none;
+  width: 100%;
+  height: 36px;
+}
+
 .config-panel-subproyectos {
-  padding: 18px 20px;
+  padding: 14px 16px;
   display: grid;
-  gap: 12px;
+  gap: 10px;
   align-content: start;
   background: linear-gradient(180deg, var(--mod-tint) 0%, var(--surface-2) 100%);
   min-width: 0;
@@ -1593,7 +1641,7 @@ body {
 }
 
 /* ---------- Responsive ---------- */
-@media (max-width: 900px) {
+@media (max-width: 1020px) {
   .config-maestro-detalle {
     grid-template-columns: 1fr;
   }

@@ -19,7 +19,7 @@
 ## 2. Servicios (`catalogos/services/`)
 
 - **`organizacion.py`**: obtener/actualizar `ConfiguracionOrganizacion`, `obtener_sigla_obligatoria`, `obtener_y_bloquear_sigla` (con `select_for_update()`), `marcar_sigla_bloqueada` y `configurar_migracion_organizacion`.
-- **`segmentos.py`**: CRUD de segmentos, listado agrupado (`catalogo_agrupado`), `sembrar_catalogos_estandar()` (siembra `00` y `0` + departamentos/disciplinas/tipos desde `semillas.py`), asignación individual y masiva de proyectos del Shell (`asignar_proyecto_shell`, `asignar_proyectos_shell_pendientes`), reasignación segura de `NN` (`reasignar_numero_proyecto`), exclusiones (`excluir_proyecto_shell`), bloqueo (`marcar_proyecto_bloqueado`) y resolución tolerante (`validar_y_resolver_segmentos` con subproyectos por proyecto).
+- **`segmentos.py`**: CRUD de segmentos (incluida eliminación segura cuando `bloqueado_por_codigos=False`), listado agrupado (`catalogo_agrupado`), `sembrar_catalogos_estandar()` (siembra `00` y `0` + departamentos/disciplinas/tipos desde `semillas.py`), asignación individual y masiva de proyectos del Shell (`asignar_proyecto_shell`, `asignar_proyectos_shell_pendientes`), reasignación segura de `NN` (`reasignar_numero_proyecto`), exclusiones (`excluir_proyecto_shell`), bloqueo (`marcar_proyecto_bloqueado`, `marcar_segmentos_bloqueados`) y resolución tolerante (`validar_y_resolver_segmentos` con subproyectos por proyecto).
 - **`semillas.py`**: constantes `PROYECTOS_ESTANDAR` (`00`), `SUBPROYECTOS_ESTANDAR` (`0`), `DEPARTAMENTOS_ESTANDAR`, `DISCIPLINAS_ESTANDAR` y `TIPOS_DOCUMENTO_ESTANDAR`.
 - **`publicacion.py`**: `construir_snapshot_catalogos()` lee la configuración/segmentos (incluyendo `proyecto_codigo` y `bloqueado_por_codigos`) dentro de la transacción/RLS y `publicar_snapshot_catalogos()` los publica en `on_commit` bajo el maestro `codigos.catalogos` (también expone `publicar_catalogos_activos()` para invocación directa).
 
@@ -30,7 +30,7 @@ Permisos: `EsAdminOConPermiso("codigos:catalogos:administrar")` (habilita tanto 
 - `GET/PUT /api/catalogos/organizacion/`
 - `GET /api/catalogos/organizacion/historial/`
 - `GET/POST /api/catalogos/segmentos/`
-- `PATCH /api/catalogos/segmentos/<int:segmento_id>/`
+- `PATCH/DELETE /api/catalogos/segmentos/<int:segmento_id>/`
 - `POST /api/catalogos/segmentos/<int:segmento_id>/reasignar/`
 - `POST /api/catalogos/proyectos-shell/asignar/`
 - `GET /api/catalogos/proyectos-shell/excluidos/`

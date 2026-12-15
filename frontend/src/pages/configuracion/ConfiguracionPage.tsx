@@ -24,6 +24,7 @@ import {
   Shield,
   Sparkles,
   Tag,
+  Trash2,
   X,
 } from 'lucide-react'
 import { obtenerOrigenShell } from '@cereipo/embed'
@@ -170,6 +171,7 @@ export function ConfiguracionPage({
   const [modalReset, setModalReset] = useState(false)
   const [desactivarPersonalizados, setDesactivarPersonalizados] = useState(true)
   const [modalHistorial, setModalHistorial] = useState(false)
+  const [segmentoAEliminar, setSegmentoAEliminar] = useState<Segmento | null>(null)
 
   const [cargando, setCargando] = useState(true)
   const [enviando, setEnviando] = useState(false)
@@ -647,6 +649,30 @@ export function ConfiguracionPage({
       cargarCatalogos()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  async function confirmarEliminarSegmento() {
+    if (!segmentoAEliminar) return
+    setError('')
+    setEnviando(true)
+    try {
+      await catalogosApi.eliminarSegmento(segmentoAEliminar.id)
+      notificar(
+        'Elemento eliminado',
+        `${segmentoAEliminar.codigo} · ${segmentoAEliminar.nombre}`,
+        'ok',
+      )
+      if (segmentoAEliminar.tipo === 'proyecto' && proyectoSeleccionadoCodigo === segmentoAEliminar.codigo) {
+        setProyectoSeleccionadoCodigo('00')
+      }
+      setSegmentoAEliminar(null)
+      cargarCatalogos()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setSegmentoAEliminar(null)
     } finally {
       setEnviando(false)
     }
@@ -1584,11 +1610,11 @@ export function ConfiguracionPage({
             {/* Izquierda: Lista de Proyectos */}
             <div className="config-panel-proyectos">
               <div className="buscador-bar">
-                <div className="search-protagonista" style={{ maxWidth: 290 }}>
+                <div className="search-protagonista">
                   <Search size={15} aria-hidden="true" />
                   <input
                     type="search"
-                    placeholder="Buscar proyecto por NN o nombre…"
+                    placeholder="Buscar por NN o nombre…"
                     value={busquedaProy}
                     onChange={(e) => setBusquedaProy(e.target.value)}
                   />
@@ -1598,13 +1624,13 @@ export function ConfiguracionPage({
                     </button>
                   )}
                 </div>
-                <span className="tenue" style={{ fontSize: 12.5 }}>
-                  Clic en una fila para ver sus subproyectos y reflejarlo arriba
+                <span className="tenue" style={{ fontSize: 12 }}>
+                  Selecciona un proyecto para ver sus frentes
                 </span>
               </div>
 
               <div className="table-wrap table-clean-wrap">
-                <table className="table">
+                <table className="table table-compacta">
                   <thead>
                     <tr>
                       <th>NN</th>
@@ -1724,33 +1750,56 @@ export function ConfiguracionPage({
                               <div className="celda-acciones" style={{ justifyContent: 'flex-end' }}>
                                 {enEdicion ? (
                                   <>
-                                    <Boton
-                                      variante="primary"
-                                      tamano="sm"
+                                    <button
+                                      type="button"
+                                      className="btn-icono btn-icono-sm es-primario"
+                                      aria-label="Guardar cambios"
+                                      title="Guardar"
                                       disabled={enviando}
                                       onClick={() => guardarEdicion(s)}
                                     >
                                       <Check aria-hidden="true" />
-                                    </Boton>
-                                    <Boton variante="ghost" tamano="sm" onClick={() => setEditandoId(null)}>
-                                      <X size={14} aria-hidden="true" />
-                                    </Boton>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-icono btn-icono-sm"
+                                      aria-label="Cancelar edición"
+                                      title="Cancelar"
+                                      onClick={() => setEditandoId(null)}
+                                    >
+                                      <X aria-hidden="true" />
+                                    </button>
                                   </>
                                 ) : (
-                                  <Boton
-                                    variante="ghost"
-                                    tamano="sm"
-                                    onClick={() => {
-                                      setEditandoId(s.id)
-                                      setEditCodigo(s.codigo)
-                                      setEditNombre(s.nombre)
-                                      setEditShell(s.codigo_shell)
-                                      setEditOrden(s.orden)
-                                    }}
-                                  >
-                                    <Edit3 size={14} aria-hidden="true" />
-                                    Editar
-                                  </Boton>
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="btn-icono btn-icono-sm"
+                                      aria-label={`Editar proyecto ${s.codigo}`}
+                                      title="Editar"
+                                      onClick={() => {
+                                        setEditandoId(s.id)
+                                        setEditCodigo(s.codigo)
+                                        setEditNombre(s.nombre)
+                                        setEditShell(s.codigo_shell)
+                                        setEditOrden(s.orden)
+                                      }}
+                                    >
+                                      <Edit3 aria-hidden="true" />
+                                    </button>
+                                    {!esGeneral && !s.bloqueado_por_codigos && (
+                                      <button
+                                        type="button"
+                                        className="btn-icono btn-icono-sm es-peligro"
+                                        aria-label={`Eliminar proyecto ${s.codigo}`}
+                                        title="Eliminar proyecto sin códigos asociados"
+                                        disabled={enviando}
+                                        onClick={() => setSegmentoAEliminar(s)}
+                                      >
+                                        <Trash2 aria-hidden="true" />
+                                      </button>
+                                    )}
+                                  </>
                                 )}
                               </div>
                             </td>
@@ -1826,17 +1875,25 @@ export function ConfiguracionPage({
                       <div className="celda-acciones" onClick={(e) => e.stopPropagation()}>
                         {enEdicionSub ? (
                           <>
-                            <Boton
-                              variante="primary"
-                              tamano="sm"
+                            <button
+                              type="button"
+                              className="btn-icono btn-icono-sm es-primario"
+                              aria-label="Guardar subproyecto"
+                              title="Guardar"
                               disabled={enviando}
                               onClick={() => guardarEdicion(sub)}
                             >
                               <Check aria-hidden="true" />
-                            </Boton>
-                            <Boton variante="ghost" tamano="sm" onClick={() => setEditandoId(null)}>
-                              <X size={14} aria-hidden="true" />
-                            </Boton>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-icono btn-icono-sm"
+                              aria-label="Cancelar edición"
+                              title="Cancelar"
+                              onClick={() => setEditandoId(null)}
+                            >
+                              <X aria-hidden="true" />
+                            </button>
                           </>
                         ) : (
                           <>
@@ -1849,9 +1906,11 @@ export function ConfiguracionPage({
                               <span className="tag-punto" aria-hidden="true" />
                               {sub.activo ? 'Activo' : 'Inactivo'}
                             </button>
-                            <Boton
-                              variante="ghost"
-                              tamano="sm"
+                            <button
+                              type="button"
+                              className="btn-icono btn-icono-sm"
+                              aria-label={`Editar subproyecto ${sub.codigo}`}
+                              title="Editar"
                               onClick={() => {
                                 setEditandoId(sub.id)
                                 setEditCodigo(sub.codigo)
@@ -1860,8 +1919,26 @@ export function ConfiguracionPage({
                                 setEditOrden(sub.orden)
                               }}
                             >
-                              <Edit3 size={14} aria-hidden="true" />
-                            </Boton>
+                              <Edit3 aria-hidden="true" />
+                            </button>
+                            {!(esGlobal && sub.codigo === '0') && !sub.bloqueado_por_codigos ? (
+                              <button
+                                type="button"
+                                className="btn-icono btn-icono-sm es-peligro"
+                                aria-label={`Eliminar subproyecto ${sub.codigo}`}
+                                title="Eliminar subproyecto sin códigos asociados"
+                                disabled={enviando}
+                                onClick={() => setSegmentoAEliminar(sub)}
+                              >
+                                <Trash2 aria-hidden="true" />
+                              </button>
+                            ) : (
+                              sub.bloqueado_por_codigos && (
+                                <span title="Ya tiene códigos emitidos; no se puede eliminar" className="tenue">
+                                  <Lock size={12} aria-hidden="true" />
+                                </span>
+                              )
+                            )}
                           </>
                         )}
                       </div>
@@ -1924,7 +2001,7 @@ export function ConfiguracionPage({
           </div>
 
           <div className="table-wrap table-clean-wrap">
-            <table className="table">
+            <table className="table table-compacta">
               <thead>
                 <tr>
                   <th>Código</th>
@@ -2019,34 +2096,60 @@ export function ConfiguracionPage({
                           <div className="celda-acciones" style={{ justifyContent: 'flex-end' }}>
                             {enEdicion ? (
                               <>
-                                <Boton
-                                  variante="primary"
-                                  tamano="sm"
+                                <button
+                                  type="button"
+                                  className="btn-icono btn-icono-sm es-primario"
+                                  aria-label="Guardar cambios"
+                                  title="Guardar"
                                   disabled={enviando}
                                   onClick={() => guardarEdicion(s)}
                                 >
                                   <Check aria-hidden="true" />
-                                  Guardar
-                                </Boton>
-                                <Boton variante="ghost" tamano="sm" onClick={() => setEditandoId(null)}>
-                                  Cancelar
-                                </Boton>
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-icono btn-icono-sm"
+                                  aria-label="Cancelar edición"
+                                  title="Cancelar"
+                                  onClick={() => setEditandoId(null)}
+                                >
+                                  <X aria-hidden="true" />
+                                </button>
                               </>
                             ) : (
-                              <Boton
-                                variante="ghost"
-                                tamano="sm"
-                                onClick={() => {
-                                  setEditandoId(s.id)
-                                  setEditCodigo(s.codigo)
-                                  setEditNombre(s.nombre)
-                                  setEditShell(s.codigo_shell)
-                                  setEditOrden(s.orden)
-                                }}
-                              >
-                                <Edit3 size={14} aria-hidden="true" />
-                                Editar
-                              </Boton>
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn-icono btn-icono-sm"
+                                  aria-label={`Editar ${s.codigo}`}
+                                  title="Editar"
+                                  onClick={() => {
+                                    setEditandoId(s.id)
+                                    setEditCodigo(s.codigo)
+                                    setEditNombre(s.nombre)
+                                    setEditShell(s.codigo_shell)
+                                    setEditOrden(s.orden)
+                                  }}
+                                >
+                                  <Edit3 aria-hidden="true" />
+                                </button>
+                                {!s.bloqueado_por_codigos ? (
+                                  <button
+                                    type="button"
+                                    className="btn-icono btn-icono-sm es-peligro"
+                                    aria-label={`Eliminar ${s.codigo}`}
+                                    title="Eliminar elemento sin códigos asociados"
+                                    disabled={enviando}
+                                    onClick={() => setSegmentoAEliminar(s)}
+                                  >
+                                    <Trash2 aria-hidden="true" />
+                                  </button>
+                                ) : (
+                                  <span title="Ya tiene códigos emitidos; no se puede eliminar" className="tenue">
+                                    <Lock size={12} aria-hidden="true" />
+                                  </span>
+                                )}
+                              </>
                             )}
                           </div>
                         </td>
@@ -2199,6 +2302,33 @@ export function ConfiguracionPage({
         alCerrar={() => setModalHistorial(false)}
         alRevertir={() => cargarCatalogos()}
       />
+
+      <Dialogo
+        abierto={segmentoAEliminar !== null}
+        alCerrar={() => setSegmentoAEliminar(null)}
+        titulo={
+          segmentoAEliminar
+            ? `Eliminar ${segmentoAEliminar.codigo} · ${segmentoAEliminar.nombre}`
+            : 'Eliminar elemento'
+        }
+        descripcion="Esta acción quitará el elemento del catálogo porque aún no tiene códigos emitidos asociados."
+        acciones={
+          <>
+            <Boton variante="secondary" onClick={() => setSegmentoAEliminar(null)} disabled={enviando}>
+              Cancelar
+            </Boton>
+            <Boton variante="primary" cargando={enviando} disabled={enviando} onClick={confirmarEliminarSegmento}>
+              <Trash2 size={14} aria-hidden="true" />
+              Eliminar definitivamente
+            </Boton>
+          </>
+        }
+      >
+        <p className="tenue" style={{ margin: 0, fontSize: 13.5 }}>
+          Si prefieres conservarlo para referencia futura sin emitir nuevos códigos con él, puedes desactivarlo desde su
+          etiqueta de estado en lugar de eliminarlo.
+        </p>
+      </Dialogo>
     </section>
   )
 }

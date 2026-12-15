@@ -34,6 +34,7 @@ from .services import (
     asignar_proyectos_shell_pendientes,
     catalogo_agrupado,
     crear_o_actualizar_segmento,
+    eliminar_segmento,
     excluir_proyecto_shell,
     guardar_configuracion,
     listar_historial_segmentos,
@@ -147,9 +148,21 @@ def segmentos(request):
     return Response(serializar_segmento(seg), status=status.HTTP_201_CREATED)
 
 
-@api_view(["PATCH"])
+@api_view(["PATCH", "DELETE"])
 @permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:catalogos:administrar")])
 def segmento_detalle(request, segmento_id: int):
+    if request.method == "DELETE":
+        motivo = ""
+        if isinstance(request.data, dict):
+            motivo = str(request.data.get("motivo") or "").strip()
+        resumen = eliminar_segmento(
+            segmento_id=segmento_id,
+            actor_persona_id=request.cereipo.persona_id,
+            actor_nombre=request.cereipo.nombre,
+            motivo=motivo,
+        )
+        return Response(resumen)
+
     seg = get_object_or_404(CatalogoSegmento, pk=segmento_id)
     serializer = SegmentoActualizarSerializer(data=request.data)
     if not serializer.is_valid():
