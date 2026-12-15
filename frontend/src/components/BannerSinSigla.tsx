@@ -3,15 +3,18 @@ import { useIdentidad } from '../context/IdentidadContext'
 import { Aviso, Boton } from '../ui/componentes'
 
 export function BannerSinSigla({ alIrACatalogos }: { alIrACatalogos: () => void }) {
-  const { configOrg, puede } = useIdentidad()
+  const { identidad, configOrg, puede } = useIdentidad()
   if (!configOrg || configOrg.configurada) return null
+  const puedeConfigurar =
+    puede('codigos:catalogos:administrar') ||
+    (identidad.tipo === 'listo' && identidad.yo.es_admin_organizacion)
 
   return (
     <Aviso
       tono="warn"
       className="rev"
       accion={
-        puede('codigos:catalogos:administrar') ? (
+        puedeConfigurar ? (
           <Boton variante="primary" tamano="sm" onClick={alIrACatalogos}>
             Configurar sigla
             <ArrowRight className="btn-flecha" aria-hidden="true" />

@@ -1286,7 +1286,250 @@ body {
   color: var(--ink-900);
 }
 
+/* ---------- Configuración guiada por código ---------- */
+.codigo-visor-card {
+  padding: 18px 20px;
+  display: grid;
+  gap: 14px;
+}
+
+.codigo-visor-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.codigo-visor-pista {
+  font-size: 13px;
+  color: var(--ink-500);
+}
+
+.codigo-visor-pista strong {
+  color: var(--ink-900);
+}
+
+.codigo-visor {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 18px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  transition: padding var(--dur-enter) var(--ease), background-color var(--dur-base) var(--ease);
+}
+
+.codigo-visor.tiene-foco {
+  padding: 22px 16px;
+  background: var(--bg-soft);
+}
+
+.codigo-seg-sep {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--ink-300);
+  user-select: none;
+  transition: opacity var(--dur-base) var(--ease), transform var(--dur-enter) var(--ease);
+}
+
+.codigo-visor.tiene-foco .codigo-seg-sep {
+  opacity: 0.45;
+}
+
+.codigo-seg {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink-900);
+  cursor: pointer;
+  transform-origin: center;
+  transition:
+    transform var(--dur-enter) var(--ease),
+    opacity var(--dur-base) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-enter) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+.codigo-seg:hover:not(:disabled) {
+  border-color: var(--accent-600);
+}
+
+.codigo-seg.es-auto {
+  border-style: dashed;
+  background: var(--surface-2);
+  color: var(--ink-500);
+  cursor: default;
+}
+
+.codigo-seg-valor {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+}
+
+.codigo-seg-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-500);
+  line-height: 1.1;
+}
+
+.codigo-seg.is-enfocado {
+  transform: scale(1.16);
+  z-index: 2;
+  border-color: var(--accent-600);
+  background: var(--accent-50);
+  color: var(--accent-700);
+  box-shadow: var(--ring-live);
+}
+
+.codigo-seg.is-enfocado .codigo-seg-lbl {
+  color: var(--accent-700);
+}
+
+.codigo-seg.is-atenuado {
+  transform: scale(0.9);
+  opacity: 0.42;
+}
+
+.codigo-seg.is-atenuado:hover:not(:disabled) {
+  opacity: 0.78;
+}
+
+.config-pasos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.config-paso-card {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+
+.config-paso-card:hover {
+  border-color: var(--accent-600);
+  box-shadow: var(--shadow-sm);
+}
+
+.config-paso-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.config-paso-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-700);
+}
+
+.config-paso-titulo {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink-900);
+  margin: 0;
+}
+
+.config-paso-desc {
+  font-size: 12.5px;
+  color: var(--ink-500);
+  margin: 0;
+  line-height: 1.4;
+}
+
+.config-maestro-detalle {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+}
+
+.config-panel-proyectos {
+  border-right: 1px solid var(--line);
+  min-width: 0;
+}
+
+.config-panel-subproyectos {
+  padding: 16px 18px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.fila-proyecto-seleccionada td {
+  background: var(--accent-50);
+}
+
+.subproyecto-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.subproyecto-item.is-activa {
+  border-color: var(--accent-600);
+  box-shadow: var(--ring-focus);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .codigo-visor,
+  .codigo-seg,
+  .codigo-seg-sep,
+  .config-paso-card,
+  .subproyecto-item {
+    transition: none;
+  }
+  .codigo-seg.is-enfocado {
+    transform: none;
+  }
+  .codigo-seg.is-atenuado {
+    transform: none;
+  }
+}
+
 /* ---------- Responsive ---------- */
+@media (max-width: 900px) {
+  .config-maestro-detalle {
+    grid-template-columns: 1fr;
+  }
+  .config-panel-proyectos {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
 @media (max-width: 720px) {
   .inicio-acciones-grid,
   .gen-grid,

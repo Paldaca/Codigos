@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Database, Lock, Save, Sparkles } from 'lucide-react'
+import { ArrowRight, Database, Lock, Save, Sparkles } from 'lucide-react'
 import { useAvisos } from '../context/AvisosContext'
 import { useIdentidad } from '../context/IdentidadContext'
 import { catalogosApi } from '../services/catalogos'
@@ -8,10 +8,18 @@ import { Aviso, Boton, Casilla, Etiqueta } from '../ui/componentes'
 type ConfiguracionSiglaCardProps = {
   alAbrirAyuda?: () => void
   alSembrarCatalogos?: () => void
+  alCambiarSigla?: (sigla: string) => void
+  alContinuar?: () => void
+  alCerrar?: () => void
 }
 
-export function ConfiguracionSiglaCard({ alSembrarCatalogos }: ConfiguracionSiglaCardProps) {
-  const { configOrg, recargarConfigOrg, puede } = useIdentidad()
+export function ConfiguracionSiglaCard({
+  alSembrarCatalogos,
+  alCambiarSigla,
+  alContinuar,
+  alCerrar,
+}: ConfiguracionSiglaCardProps) {
+  const { identidad, configOrg, recargarConfigOrg, puede } = useIdentidad()
   const { notificar } = useAvisos()
   const [sigla, setSigla] = useState('')
   const [correo, setCorreo] = useState('')
@@ -25,16 +33,17 @@ export function ConfiguracionSiglaCard({ alSembrarCatalogos }: ConfiguracionSigl
       setSigla(configOrg.sigla)
       setCorreo(configOrg.correo_notificacion)
       setNotificarCorreo(configOrg.notificar_por_correo)
+      alCambiarSigla?.(configOrg.sigla)
     }
-  }, [configOrg])
+  }, [configOrg, alCambiarSigla])
 
-  const puedeAdministrar = puede('codigos:catalogos:administrar')
+  const esAdminOrg = identidad.tipo === 'listo' && identidad.yo.es_admin_organizacion
+  const puedeAdministrar = puede('codigos:catalogos:administrar') || esAdminOrg
   const bloqueada = Boolean(configOrg?.bloqueada_por_codigos)
   const anioCorto = String(new Date().getFullYear()).slice(-2)
   const siglaVista = sigla.trim().toUpperCase() || 'SIGLA'
 
-  async function guardar(e: FormEvent) {
-    e.preventDefault()
+  async function guardar(continuarDespues = false) {
     setError('')
     setEnviando(true)
     try {
@@ -45,6 +54,11 @@ export function ConfiguracionSiglaCard({ alSembrarCatalogos }: ConfiguracionSigl
       })
       await recargarConfigOrg()
       notificar('Configuración guardada', `Sigla de la organización: ${sigla.trim().toUpperCase()}`, 'ok')
+      if (continuarDespues) {
+        alContinuar?.()
+      } else {
+        alCerrar?.()
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -101,7 +115,14 @@ export function ConfiguracionSiglaCard({ alSembrarCatalogos }: ConfiguracionSigl
         </span>
       </div>
 
-      <form onSubmit={guardar} className="form-col" style={{ marginTop: 16 }}>
+      <form
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault()
+          void guardar(false)
+        }}
+        className="form-col"
+        style={{ marginTop: 16 }}
+      >
         <div className="rejilla-segmentos">
           <label className="field">
             <span className="field-label">
@@ -111,7 +132,11 @@ export function ConfiguracionSiglaCard({ alSembrarCatalogos }: ConfiguracionSigl
             <input
               type="text"
               value={sigla}
-              onChange={(e) => setSigla(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))}
+              onChange={(e) => {
+                const limpia = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10)
+                setSigla(limpia)
+                alCambiarSigla?.(limpia)
+              }}
               disabled={!puedeAdministrar || bloqueada}
               placeholder="Ej. PAL, CER, ING"
               maxLength={10}
@@ -154,10 +179,28 @@ export function ConfiguracionSiglaCard({ alSembrarCatalogos }: ConfiguracionSigl
               <Save aria-hidden="true" />
               {enviando ? 'Guardando…' : 'Guardar configuración'}
             </Boton>
-            <Boton type="button" variante="secondary" tamano="sm" cargando={sembrando} disabled={sembrando} onClick={sembrar}>
+            {alContinuar && (
+              <Boton
+                type="button"
+                variante="secondary"
+                tamano="sm"
+                cargando={enviando}
+                disabled={enviando}
+                onClick={() => void guardar(true)}
+              >
+                Guardar y pasar a Proyectos
+                <ArrowRight className="btn-flecha" aria-hidden="true" />
+              </Boton>
+            )}
+            <Boton type="button" variante="ghost" tamano="sm" cargando={sembrando} disabled={sembrando} onClick={sembrar}>
               <Database aria-hidden="true" />
               {sembrando ? 'Cargando…' : 'Cargar catálogo estándar'}
             </Boton>
+            {alCerrar && (
+              <Boton type="button" variante="ghost" tamano="sm" disabled={enviando} onClick={alCerrar}>
+                Cerrar y ver código completo
+              </Boton>
+            )}
           </div>
         )}
       </form>
