@@ -21,15 +21,22 @@ def construir_snapshot_catalogos(organizacion_id: str) -> list[dict]:
             }
         )
     for seg in CatalogoSegmento.objects.filter(organizacion_id=organizacion_id):
+        clave = (
+            f"{seg.tipo}:{seg.proyecto_codigo}:{seg.codigo}"
+            if seg.proyecto_codigo
+            else f"{seg.tipo}:{seg.codigo}"
+        )
         registros.append(
             {
-                "clave": f"{seg.tipo}:{seg.codigo}",
+                "clave": clave,
                 "datos": {
                     "tipo": seg.tipo,
+                    "proyecto_codigo": seg.proyecto_codigo,
                     "codigo": seg.codigo,
                     "nombre": seg.nombre,
                     "codigo_shell": seg.codigo_shell,
                     "orden": seg.orden,
+                    "bloqueado_por_codigos": seg.bloqueado_por_codigos,
                 },
                 "activo": seg.activo,
             }

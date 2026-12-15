@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 
+from django.core.cache import cache
+
 from cereipo_sso.maestros import ErrorMaestros, leer_maestro, sincronizar_maestro
 from cereipo_sso.organizacion import TODAS, con_organizacion
 
@@ -12,6 +14,8 @@ from integracion.models import CursorMaestro, MaestroShellCache
 log = logging.getLogger(__name__)
 
 ENTIDADES_CONSUMIDAS = ("shell.clientes", "shell.proyectos", "shell.disciplinas")
+_CLAVE_CACHE_REFRESCO = "codigos:maestros_shell_reciente"
+_TTL_CACHE_REFRESCO = 60
 
 
 def refrescar_maestros_shell() -> dict[str, int]:
@@ -49,6 +53,19 @@ def refrescar_maestros_shell() -> dict[str, int]:
             desde = respuesta.marca
         resumen[entidad] = actualizados
     return resumen
+
+
+def refrescar_maestros_shell_seguro(*, forzar: bool = False) -> dict[str, int] | None:
+    """Refresca maestros del Shell con caché corta y tolerancia a fallos de red."""
+    if not forzar and cache.get(_CLAVE_CACHE_REFRESCO):
+        return None
+    try:
+        resumen = refrescar_maestros_shell()
+        cache.set(_CLAVE_CACHE_REFRESCO, True, _TTL_CACHE_REFRESCO)
+        return resumen
+    except (ErrorMaestros, OSError) as error:
+        log.warning("No se pudieron refrescar maestros desde el Shell: %s", error)
+        return None
 
 
 def publicar_catalogo_maestro(organizacion_id: str, registros: list[dict], *, completo: bool = True) -> dict | None:

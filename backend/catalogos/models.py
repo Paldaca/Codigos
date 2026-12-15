@@ -41,6 +41,13 @@ class CatalogoSegmento(ModeloDeOrganizacion):
         TIPO_DOCUMENTO = "tipo_documento", "Tipo de documento / plano (TIPO)"
 
     tipo = models.CharField("tipo de segmento", max_length=20, choices=Tipo.choices)
+    proyecto_codigo = models.CharField(
+        "proyecto padre (NN)",
+        max_length=10,
+        blank=True,
+        default="",
+        help_text="Opcional para subproyectos: vincula el subproyecto a un número de proyecto (NN). Vacío = global.",
+    )
     codigo = models.CharField("código", max_length=10)
     nombre = models.CharField("nombre", max_length=120)
     codigo_shell = models.CharField(
@@ -51,16 +58,17 @@ class CatalogoSegmento(ModeloDeOrganizacion):
     )
     orden = models.PositiveSmallIntegerField("orden", default=0)
     activo = models.BooleanField("activo", default=True)
+    bloqueado_por_codigos = models.BooleanField("bloqueado por códigos emitidos", default=False)
     creado_en = models.DateTimeField("creado en", auto_now_add=True)
     actualizado_en = models.DateTimeField("actualizado en", auto_now=True)
 
     class Meta(ModeloDeOrganizacion.Meta):
         verbose_name = "elemento de catálogo"
         verbose_name_plural = "elementos de catálogo"
-        ordering = ["tipo", "orden", "codigo"]
+        ordering = ["tipo", "proyecto_codigo", "orden", "codigo"]
         constraints = [
             models.UniqueConstraint(
-                fields=["organizacion_id", "tipo", "codigo"],
+                fields=["organizacion_id", "tipo", "proyecto_codigo", "codigo"],
                 name="codigos_segmento_unico_por_org",
             ),
             models.UniqueConstraint(
@@ -72,10 +80,36 @@ class CatalogoSegmento(ModeloDeOrganizacion):
         ]
         indexes = [
             models.Index(fields=["organizacion_id", "tipo", "activo"], name="codigos_seg_lookup_idx"),
+            models.Index(fields=["organizacion_id", "tipo", "proyecto_codigo", "activo"], name="codigos_seg_proy_idx"),
         ]
 
     def __str__(self) -> str:
+        if self.proyecto_codigo:
+            return f"{self.tipo} ({self.proyecto_codigo}): {self.codigo} · {self.nombre}"
         return f"{self.tipo}: {self.codigo} · {self.nombre}"
+
+
+class ProyectoShellExcluido(ModeloDeOrganizacion):
+    """Proyecto del Shell marcado explícitamente como sin codificación en Códigos."""
+
+    codigo_shell = models.CharField("código en Shell", max_length=40)
+    nombre_shell = models.CharField("nombre en Shell", max_length=200, blank=True)
+    motivo = models.CharField("motivo", max_length=200, blank=True)
+    creado_en = models.DateTimeField("creado en", auto_now_add=True)
+
+    class Meta(ModeloDeOrganizacion.Meta):
+        verbose_name = "proyecto del Shell excluido"
+        verbose_name_plural = "proyectos del Shell excluidos"
+        ordering = ["codigo_shell"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["organizacion_id", "codigo_shell"],
+                name="codigos_proy_shell_excluido_unico",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.codigo_shell} (excluido)"
 
 
 class InstantaneaCatalogo(ModeloDeOrganizacion):

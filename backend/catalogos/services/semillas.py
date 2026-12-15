@@ -82,5 +82,5 @@ TIPOS_DOCUMENTO_ESTANDAR = [
     ("TRN", "Transmittal"),
 ]
 
-PROYECTOS_ESTANDAR = [("00", "General")] + [(f"{i:02d}", f"Proyecto {i:02d}") for i in range(1, 100)]
-SUBPROYECTOS_ESTANDAR = [("0", "General / Sin subproyecto")] + [(chr(c), f"Subproyecto {chr(c)}") for c in range(ord("A"), ord("Z") + 1)]
+PROYECTOS_ESTANDAR = [("00", "General")]
+SUBPROYECTOS_ESTANDAR = [("0", "General / Sin subproyecto")]

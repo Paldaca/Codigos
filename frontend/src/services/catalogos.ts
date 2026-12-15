@@ -3,6 +3,7 @@ import type {
   CatalogosAgrupados,
   ConfiguracionOrg,
   InstantaneaCatalogoItem,
+  ProyectoShellExcluido,
   Segmento,
   TipoSegmento,
 } from '../types/catalogos'
@@ -30,6 +31,7 @@ export const catalogosApi = {
     ),
   crearSegmento: (datos: {
     tipo: TipoSegmento
+    proyecto_codigo?: string
     codigo: string
     nombre: string
     codigo_shell?: string
@@ -41,6 +43,34 @@ export const catalogosApi = {
     id: number,
     datos: Partial<Pick<Segmento, 'nombre' | 'codigo_shell' | 'orden' | 'activo'>> & { motivo?: string },
   ) => pedir<Segmento>('PATCH', `/api/catalogos/segmentos/${id}/`, datos),
+  reasignarNumeroProyecto: (id: number, nuevo_codigo: string, motivo = '') =>
+    pedir<Segmento>('POST', `/api/catalogos/segmentos/${id}/reasignar/`, { nuevo_codigo, motivo }),
+  asignarProyectoShell: (datos: {
+    asignar_todos?: boolean
+    codigo_shell?: string
+    nombre?: string
+    numero_proyecto?: string
+    proyectos?: Array<{ codigo: string; nombre: string }>
+    motivo?: string
+  }) =>
+    pedir<{ segmento?: Segmento; asignados?: Segmento[]; total?: number }>(
+      'POST',
+      '/api/catalogos/proyectos-shell/asignar/',
+      datos,
+    ),
+  listarProyectosShellExcluidos: (signal?: AbortSignal) =>
+    pedir<{ resultados: ProyectoShellExcluido[] }>(
+      'GET',
+      '/api/catalogos/proyectos-shell/excluidos/',
+      undefined,
+      { signal },
+    ),
+  excluirProyectoShell: (datos: {
+    codigo_shell: string
+    nombre_shell?: string
+    excluir?: boolean
+    motivo?: string
+  }) => pedir<{ codigo_shell: string; excluido: boolean }>('POST', '/api/catalogos/proyectos-shell/excluir/', datos),
   sembrarEstandar: () => pedir<{ creados: number; total: number }>('POST', '/api/catalogos/sembrar-estandar/', {}),
   restablecerPlantilla: (datos: {
     tipo?: TipoSegmento | ''

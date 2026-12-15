@@ -52,9 +52,11 @@ export function IdentidadProvider({ children }: { children: ReactNode }) {
       .then(async (yo) => {
         if (!vigente) return
         setIdentidad({ tipo: 'listo', yo })
-        const puedeLeerCatalogos = ['codigos:registro:ver', 'codigos:codigos:generar', 'codigos:catalogos:administrar'].some((p) =>
-          yo.permisos.includes(p),
-        )
+        const puedeLeerCatalogos =
+          yo.es_admin_organizacion ||
+          ['codigos:registro:ver', 'codigos:codigos:generar', 'codigos:catalogos:administrar'].some((p) =>
+            yo.permisos.includes(p),
+          )
         if (!puedeLeerCatalogos) return
         try {
           const cfg = await catalogosApi.obtenerConfigOrg()

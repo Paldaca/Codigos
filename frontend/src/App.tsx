@@ -142,7 +142,12 @@ function ContenidoApp() {
 
           {(vista === 'catalogos' || vista === 'administracion') && (
             <ConfiguracionPage
-              tabInicial={puede('codigos:catalogos:administrar') ? 'catalogos' : 'acceso'}
+              ruta={ruta}
+              tabInicial={
+                puede('codigos:catalogos:administrar') || identidad.yo.es_admin_organizacion
+                  ? 'catalogos'
+                  : 'acceso'
+              }
               alAbrirAyuda={abrirAyuda}
             />
           )}

@@ -17,7 +17,7 @@ from cereipo_sso.organizacion import organizacion_actual
 from core.exceptions import ErrorNegocio
 from core.validators import normalizar_codigo_segmento, validar_anio
 
-from catalogos.models import CatalogoSegmento, InstantaneaCatalogo
+from catalogos.models import CatalogoSegmento, InstantaneaCatalogo, ProyectoShellExcluido
 from .publicacion import construir_snapshot_catalogos, publicar_snapshot_catalogos
 from .semillas import (
     DEPARTAMENTOS_ESTANDAR,
@@ -35,13 +35,52 @@ ESTANDARES_POR_TIPO: dict[str, list[tuple]] = {
     CatalogoSegmento.Tipo.TIPO_DOCUMENTO: TIPOS_DOCUMENTO_ESTANDAR,
 }
 
-CAMPOS_SEGMENTO = ["nombre", "codigo_shell", "orden", "activo"]
+CAMPOS_SEGMENTO = ["nombre", "codigo_shell", "proyecto_codigo", "orden", "activo"]
 ETIQUETAS_CAMPOS = {
     "nombre": "Nombre",
     "codigo_shell": "Código Shell",
+    "proyecto_codigo": "Proyecto padre",
     "orden": "Orden",
     "activo": "Activo",
 }
+
+
+def serializar_segmento(seg: CatalogoSegmento) -> dict:
+    return {
+        "id": seg.pk,
+        "tipo": seg.tipo,
+        "proyecto_codigo": seg.proyecto_codigo,
+        "codigo": seg.codigo,
+        "nombre": seg.nombre,
+        "codigo_shell": seg.codigo_shell,
+        "orden": seg.orden,
+        "activo": seg.activo,
+        "bloqueado_por_codigos": seg.bloqueado_por_codigos,
+    }
+
+
+def _normalizar_proyecto_padre(tipo: str, proyecto_codigo: str) -> str:
+    crudo = (proyecto_codigo or "").strip().upper()
+    if not crudo:
+        return ""
+    if tipo != CatalogoSegmento.Tipo.SUBPROYECTO:
+        raise ErrorNegocio(
+            "Solo los subproyectos pueden asociarse a un número de proyecto.",
+            "datos-invalidos",
+            400,
+        )
+    return normalizar_codigo_segmento(crudo, "numero_proyecto")
+
+
+def _validar_numero_proyecto_2_digitos(codigo: str) -> str:
+    cod = normalizar_codigo_segmento(codigo, "numero_proyecto")
+    if len(cod) != 2 or not cod.isdigit():
+        raise ErrorNegocio(
+            "El número de proyecto (NN) debe tener exactamente 2 dígitos (00 a 99).",
+            "segmento-invalido",
+            400,
+        )
+    return cod
 
 
 def _publicar_al_confirmar(org_id: str) -> None:
@@ -63,13 +102,14 @@ def _crear_instantanea(
     datos = [
         {
             "tipo": s.tipo,
+            "proyecto_codigo": s.proyecto_codigo,
             "codigo": s.codigo,
             "nombre": s.nombre,
             "codigo_shell": s.codigo_shell,
             "orden": s.orden,
             "activo": s.activo,
         }
-        for s in qs.order_by("tipo", "orden", "codigo")
+        for s in qs.order_by("tipo", "proyecto_codigo", "orden", "codigo")
     ]
     return InstantaneaCatalogo.objects.create(
         organizacion_id=org_id,
@@ -93,17 +133,7 @@ def listar_segmentos(*, tipo: str | None = None, solo_activos: bool = True) -> l
 def catalogo_agrupado(*, solo_activos: bool = True) -> dict[str, list[dict]]:
     agrupado: dict[str, list[dict]] = {t: [] for t, _ in CatalogoSegmento.Tipo.choices}
     for seg in listar_segmentos(solo_activos=solo_activos):
-        agrupado[seg.tipo].append(
-            {
-                "id": seg.pk,
-                "tipo": seg.tipo,
-                "codigo": seg.codigo,
-                "nombre": seg.nombre,
-                "codigo_shell": seg.codigo_shell,
-                "orden": seg.orden,
-                "activo": seg.activo,
-            }
-        )
+        agrupado[seg.tipo].append(serializar_segmento(seg))
     return agrupado
 
 
@@ -113,6 +143,7 @@ def crear_o_actualizar_segmento(
     tipo: str,
     codigo: str,
     nombre: str,
+    proyecto_codigo: str = "",
     codigo_shell: str = "",
     orden: int = 0,
     activo: bool = True,
@@ -123,6 +154,7 @@ def crear_o_actualizar_segmento(
     if tipo not in CatalogoSegmento.Tipo.values:
         raise ErrorNegocio(f"Tipo de segmento desconocido: {tipo!r}.", "tipo-segmento-invalido", 400)
     cod = normalizar_codigo_segmento(codigo, tipo)
+    proy_padre = _normalizar_proyecto_padre(tipo, proyecto_codigo)
     nom = (nombre or "").strip()
     if not nom:
         raise ErrorNegocio("El nombre del elemento de catálogo es obligatorio.", "datos-invalidos", 400)
@@ -146,7 +178,11 @@ def crear_o_actualizar_segmento(
                 409,
             )
 
-    existente = CatalogoSegmento.objects.select_for_update().filter(tipo=tipo, codigo=cod).first()
+    existente = (
+        CatalogoSegmento.objects.select_for_update()
+        .filter(tipo=tipo, proyecto_codigo=proy_padre, codigo=cod)
+        .first()
+    )
     if existente is not None:
         antes = capturar_estado(existente, CAMPOS_SEGMENTO)
         existente.nombre = nom[:120]
@@ -162,6 +198,7 @@ def crear_o_actualizar_segmento(
             with transaction.atomic():
                 seg = CatalogoSegmento.objects.create(
                     tipo=tipo,
+                    proyecto_codigo=proy_padre,
                     codigo=cod,
                     nombre=nom[:120],
                     codigo_shell=cod_shell_limpio,
@@ -170,7 +207,9 @@ def crear_o_actualizar_segmento(
                 )
             accion = "creado"
         except IntegrityError:
-            existente = CatalogoSegmento.objects.select_for_update().get(tipo=tipo, codigo=cod)
+            existente = CatalogoSegmento.objects.select_for_update().get(
+                tipo=tipo, proyecto_codigo=proy_padre, codigo=cod
+            )
             antes = capturar_estado(existente, CAMPOS_SEGMENTO)
             existente.nombre = nom[:120]
             existente.codigo_shell = cod_shell_limpio
@@ -179,6 +218,9 @@ def crear_o_actualizar_segmento(
             existente.save()
             seg = existente
             accion = "editado"
+
+    if tipo == CatalogoSegmento.Tipo.PROYECTO and cod_shell_limpio and bool(activo):
+        ProyectoShellExcluido.objects.filter(codigo_shell__iexact=cod_shell_limpio).delete()
 
     despues = capturar_estado(seg, CAMPOS_SEGMENTO)
     cambios = calcular_cambios(antes or {}, despues, etiquetas=ETIQUETAS_CAMPOS)
@@ -203,7 +245,7 @@ def sembrar_catalogos_estandar(*, actor_persona_id: str = "", actor_nombre: str 
     if not org_id or org_id == "*":
         raise ErrorNegocio("No hay una organización activa.", "sin-organizacion", 400)
 
-    existentes = set(CatalogoSegmento.objects.values_list("tipo", "codigo"))
+    existentes = set(CatalogoSegmento.objects.values_list("tipo", "proyecto_codigo", "codigo"))
     por_crear: list[CatalogoSegmento] = []
 
     def _agregar(tipo: str, items: list[tuple]):
@@ -211,11 +253,12 @@ def sembrar_catalogos_estandar(*, actor_persona_id: str = "", actor_nombre: str 
             cod = item[0]
             nom = item[1]
             shell = item[2] if len(item) > 2 else ""
-            if (tipo, cod) not in existentes:
+            if (tipo, "", cod) not in existentes:
                 por_crear.append(
                     CatalogoSegmento(
                         organizacion_id=org_id,
                         tipo=tipo,
+                        proyecto_codigo="",
                         codigo=cod,
                         nombre=nom,
                         codigo_shell=shell,
@@ -223,7 +266,7 @@ def sembrar_catalogos_estandar(*, actor_persona_id: str = "", actor_nombre: str 
                         activo=True,
                     )
                 )
-                existentes.add((tipo, cod))
+                existentes.add((tipo, "", cod))
 
     for tipo, items in ESTANDARES_POR_TIPO.items():
         _agregar(tipo, items)
@@ -263,21 +306,23 @@ def restablecer_plantilla_estandar(
     )
 
     qs = CatalogoSegmento.objects.select_for_update().filter(tipo__in=tipos_objetivo)
-    existentes: dict[tuple[str, str], CatalogoSegmento] = {(s.tipo, s.codigo): s for s in qs}
+    existentes: dict[tuple[str, str, str], CatalogoSegmento] = {
+        (s.tipo, s.proyecto_codigo, s.codigo): s for s in qs
+    }
 
     creados = 0
     restaurados = 0
     desactivados = 0
     por_crear: list[CatalogoSegmento] = []
     por_actualizar: list[CatalogoSegmento] = []
-    claves_estandar: set[tuple[str, str]] = set()
+    claves_estandar: set[tuple[str, str, str]] = set()
 
     for t in tipos_objetivo:
         for idx, item in enumerate(ESTANDARES_POR_TIPO[t], start=1):
             cod = item[0]
             nom = item[1]
             shell = item[2] if len(item) > 2 else ""
-            clave = (t, cod)
+            clave = (t, "", cod)
             claves_estandar.add(clave)
             actual = existentes.get(clave)
             if actual is None:
@@ -285,6 +330,7 @@ def restablecer_plantilla_estandar(
                     CatalogoSegmento(
                         organizacion_id=org_id,
                         tipo=t,
+                        proyecto_codigo="",
                         codigo=cod,
                         nombre=nom,
                         codigo_shell=shell,
@@ -474,15 +520,7 @@ def revertir_cambio_segmento(
         _publicar_al_confirmar(org_id)
 
     return {
-        "segmento": {
-            "id": seg.pk,
-            "tipo": seg.tipo,
-            "codigo": seg.codigo,
-            "nombre": seg.nombre,
-            "codigo_shell": seg.codigo_shell,
-            "orden": seg.orden,
-            "activo": seg.activo,
-        },
+        "segmento": serializar_segmento(seg),
         "revertido_de": entrada.pk,
     }
 
@@ -515,23 +553,27 @@ def restaurar_instantanea(
     qs = CatalogoSegmento.objects.select_for_update()
     if snap.tipo_alcance:
         qs = qs.filter(tipo=snap.tipo_alcance)
-    actuales: dict[tuple[str, str], CatalogoSegmento] = {(s.tipo, s.codigo): s for s in qs}
+    actuales: dict[tuple[str, str, str], CatalogoSegmento] = {
+        (s.tipo, s.proyecto_codigo, s.codigo): s for s in qs
+    }
 
-    claves_snap: set[tuple[str, str]] = set()
+    claves_snap: set[tuple[str, str, str]] = set()
     por_crear: list[CatalogoSegmento] = []
     por_actualizar: list[CatalogoSegmento] = []
     restaurados = 0
 
     for item in snap.datos or []:
         t = item["tipo"]
+        proy_cod = (item.get("proyecto_codigo") or "")[:10]
         cod = item["codigo"]
-        claves_snap.add((t, cod))
-        seg = actuales.get((t, cod))
+        claves_snap.add((t, proy_cod, cod))
+        seg = actuales.get((t, proy_cod, cod))
         if seg is None:
             por_crear.append(
                 CatalogoSegmento(
                     organizacion_id=org_id,
                     tipo=t,
+                    proyecto_codigo=proy_cod,
                     codigo=cod,
                     nombre=item["nombre"][:120],
                     codigo_shell=(item.get("codigo_shell") or "")[:40],
@@ -619,20 +661,21 @@ def listar_instantaneas(*, limite: int = 15) -> list[dict]:
 
 def asegurar_segmentos_migrados(organizacion_id: str, pares: list[tuple[str, str]]) -> None:
     """Crea segmentos históricos faltantes en la organización migrada."""
-    existentes = set(CatalogoSegmento.objects.values_list("tipo", "codigo"))
+    existentes = set(CatalogoSegmento.objects.values_list("tipo", "proyecto_codigo", "codigo"))
     faltantes: list[CatalogoSegmento] = []
     for tipo, val in pares:
-        if val and (tipo, val) not in existentes:
+        if val and (tipo, "", val) not in existentes:
             faltantes.append(
                 CatalogoSegmento(
                     organizacion_id=organizacion_id,
                     tipo=tipo,
+                    proyecto_codigo="",
                     codigo=val,
                     nombre=f"{val} (migrado)",
                     activo=True,
                 )
             )
-            existentes.add((tipo, val))
+            existentes.add((tipo, "", val))
     if faltantes:
         CatalogoSegmento.objects.bulk_create(faltantes)
 
@@ -651,7 +694,7 @@ def validar_y_resolver_segmentos(
     """Valida los 6 segmentos variables contra los catálogos activos de la organización.
 
     Defaults inteligentes: si `anio` viene vacío usa el año actual; si `subproyecto` viene
-    vacío usa «0» (sin subproyecto).
+    vacío usa «0» (sin subproyecto). Los subproyectos pueden ser globales o específicos de `NN`.
     """
     anio_crudo = str(anio).strip() if anio is not None else ""
     anio_val = validar_anio(anio_crudo or str(now().year))
@@ -691,7 +734,18 @@ def validar_y_resolver_segmentos(
     depto = normalizar_codigo_segmento(departamento, "departamento")
     tipo_doc = normalizar_codigo_segmento(tipo_documento, "tipo_documento")
 
-    seg_sub = activos.filter(tipo=CatalogoSegmento.Tipo.SUBPROYECTO, codigo=sub_proy).first()
+    seg_sub = (
+        activos.filter(
+            tipo=CatalogoSegmento.Tipo.SUBPROYECTO,
+            proyecto_codigo=num_proy,
+            codigo=sub_proy,
+        ).first()
+        or activos.filter(
+            tipo=CatalogoSegmento.Tipo.SUBPROYECTO,
+            proyecto_codigo="",
+            codigo=sub_proy,
+        ).first()
+    )
     if seg_sub is None:
         raise ErrorNegocio(
             f"El valor «{sub_proy}» no está activo en el catálogo de subproyecto de la organización.",
@@ -748,3 +802,264 @@ def validar_y_resolver_segmentos(
             "tipo_documento": seg_tipo.nombre,
         },
     }
+
+
+def marcar_proyecto_bloqueado(numero_proyecto: str) -> None:
+    cod = (numero_proyecto or "").strip().upper()
+    if not cod:
+        return
+    CatalogoSegmento.objects.filter(
+        tipo=CatalogoSegmento.Tipo.PROYECTO,
+        codigo=cod,
+        bloqueado_por_codigos=False,
+    ).update(bloqueado_por_codigos=True)
+
+
+def siguiente_numero_proyecto_libre() -> str:
+    usados = set(
+        CatalogoSegmento.objects.filter(tipo=CatalogoSegmento.Tipo.PROYECTO).values_list("codigo", flat=True)
+    )
+    for n in range(1, 100):
+        candidato = f"{n:02d}"
+        if candidato not in usados:
+            return candidato
+    raise ErrorNegocio(
+        "No hay números de proyecto disponibles (01–99) en la organización.",
+        "sin-numeros-libres",
+        409,
+    )
+
+
+@transaction.atomic
+def reasignar_numero_proyecto(
+    *,
+    segmento_id: int,
+    nuevo_codigo: str,
+    actor_persona_id: str = "",
+    actor_nombre: str = "",
+    motivo: str = "",
+) -> CatalogoSegmento:
+    org_id = organizacion_actual()
+    seg = CatalogoSegmento.objects.select_for_update().filter(pk=segmento_id).first()
+    if seg is None:
+        raise ErrorNegocio("Proyecto no encontrado en el catálogo.", "no-encontrado", 404)
+    if seg.tipo != CatalogoSegmento.Tipo.PROYECTO:
+        raise ErrorNegocio("Solo se puede reasignar el número de un proyecto.", "datos-invalidos", 400)
+    if seg.codigo == "00":
+        raise ErrorNegocio("El proyecto general «00» no puede reasignarse.", "datos-invalidos", 400)
+    if seg.bloqueado_por_codigos:
+        raise ErrorNegocio(
+            f"El proyecto «{seg.codigo}» ya emitió códigos y su número no puede cambiarse.",
+            "proyecto-bloqueado-por-codigos",
+            409,
+        )
+
+    nuevo = _validar_numero_proyecto_2_digitos(nuevo_codigo)
+    if nuevo == "00":
+        raise ErrorNegocio("El código «00» está reservado para el proyecto general.", "datos-invalidos", 400)
+    if nuevo == seg.codigo:
+        return seg
+
+    ocupado = CatalogoSegmento.objects.filter(tipo=CatalogoSegmento.Tipo.PROYECTO, codigo=nuevo).exclude(pk=seg.pk).first()
+    if ocupado is not None:
+        raise ErrorNegocio(
+            f"El número de proyecto «{nuevo}» ya está ocupado por «{ocupado.nombre}».",
+            "numero-proyecto-ocupado",
+            409,
+        )
+
+    anterior = seg.codigo
+    seg.codigo = nuevo
+    seg.save(update_fields=["codigo", "actualizado_en"])
+    CatalogoSegmento.objects.filter(
+        tipo=CatalogoSegmento.Tipo.SUBPROYECTO,
+        proyecto_codigo=anterior,
+    ).update(proyecto_codigo=nuevo)
+
+    registrar_cambio(
+        objeto=seg,
+        accion="reasignado",
+        resumen=f"Reasignó el número del proyecto de {anterior} a {nuevo}",
+        proyecto=seg.tipo,
+        actor_persona_id=actor_persona_id,
+        actor_nombre=actor_nombre,
+        cambios=[{"campo": "codigo", "etiqueta": "Número de proyecto", "antes": anterior, "despues": nuevo}],
+        motivo=motivo,
+    )
+    _publicar_al_confirmar(org_id)
+    return seg
+
+
+@transaction.atomic
+def asignar_proyecto_shell(
+    *,
+    codigo_shell: str,
+    nombre: str,
+    numero_proyecto: str = "",
+    actor_persona_id: str = "",
+    actor_nombre: str = "",
+    motivo: str = "",
+) -> CatalogoSegmento:
+    cod_shell = (codigo_shell or "").strip().upper()[:40]
+    nom = (nombre or "").strip()[:120]
+    if not cod_shell or not nom:
+        raise ErrorNegocio("Debes indicar código del Shell y nombre del proyecto.", "datos-invalidos", 400)
+
+    existente_shell = (
+        CatalogoSegmento.objects.select_for_update()
+        .filter(tipo=CatalogoSegmento.Tipo.PROYECTO, codigo_shell__iexact=cod_shell)
+        .first()
+    )
+    num_req = _validar_numero_proyecto_2_digitos(numero_proyecto) if (numero_proyecto or "").strip() else ""
+    if num_req == "00":
+        raise ErrorNegocio("El código «00» está reservado para el proyecto general.", "datos-invalidos", 400)
+
+    if existente_shell is not None:
+        if num_req and num_req != existente_shell.codigo:
+            existente_shell = reasignar_numero_proyecto(
+                segmento_id=existente_shell.pk,
+                nuevo_codigo=num_req,
+                actor_persona_id=actor_persona_id,
+                actor_nombre=actor_nombre,
+                motivo=motivo,
+            )
+        return crear_o_actualizar_segmento(
+            tipo=CatalogoSegmento.Tipo.PROYECTO,
+            codigo=existente_shell.codigo,
+            nombre=nom,
+            codigo_shell=cod_shell,
+            orden=existente_shell.orden,
+            activo=True,
+            actor_persona_id=actor_persona_id,
+            actor_nombre=actor_nombre,
+            motivo=motivo,
+        )
+
+    num_objetivo = num_req or siguiente_numero_proyecto_libre()
+    ocupado = CatalogoSegmento.objects.select_for_update().filter(
+        tipo=CatalogoSegmento.Tipo.PROYECTO,
+        codigo=num_objetivo,
+    ).first()
+    if ocupado is not None and (ocupado.activo or ocupado.codigo_shell):
+        raise ErrorNegocio(
+            f"El número de proyecto «{num_objetivo}» ya está asignado a «{ocupado.nombre}».",
+            "numero-proyecto-ocupado",
+            409,
+        )
+
+    orden = int(num_objetivo) if num_objetivo.isdigit() else 0
+    return crear_o_actualizar_segmento(
+        tipo=CatalogoSegmento.Tipo.PROYECTO,
+        codigo=num_objetivo,
+        nombre=nom,
+        codigo_shell=cod_shell,
+        orden=orden,
+        activo=True,
+        actor_persona_id=actor_persona_id,
+        actor_nombre=actor_nombre,
+        motivo=motivo,
+    )
+
+
+@transaction.atomic
+def asignar_proyectos_shell_pendientes(
+    *,
+    proyectos: list[dict],
+    actor_persona_id: str = "",
+    actor_nombre: str = "",
+) -> dict:
+    vinculados = {
+        c.strip().upper()
+        for c in CatalogoSegmento.objects.filter(
+            tipo=CatalogoSegmento.Tipo.PROYECTO,
+            activo=True,
+        )
+        .exclude(codigo_shell="")
+        .values_list("codigo_shell", flat=True)
+    }
+    excluidos = {
+        c.strip().upper()
+        for c in ProyectoShellExcluido.objects.values_list("codigo_shell", flat=True)
+    }
+    asignados: list[dict] = []
+    for item in proyectos:
+        cod = str(item.get("codigo") or "").strip().upper()
+        nom = str(item.get("nombre") or cod).strip()
+        if not cod or cod in vinculados or cod in excluidos:
+            continue
+        seg = asignar_proyecto_shell(
+            codigo_shell=cod,
+            nombre=nom,
+            actor_persona_id=actor_persona_id,
+            actor_nombre=actor_nombre,
+            motivo="Asignación automática de proyectos del Shell",
+        )
+        vinculados.add(cod)
+        asignados.append(serializar_segmento(seg))
+    return {"asignados": asignados, "total": len(asignados)}
+
+
+@transaction.atomic
+def excluir_proyecto_shell(
+    *,
+    codigo_shell: str,
+    nombre_shell: str = "",
+    excluir: bool = True,
+    motivo: str = "",
+    actor_persona_id: str = "",
+    actor_nombre: str = "",
+) -> dict:
+    cod = (codigo_shell or "").strip().upper()[:40]
+    if not cod:
+        raise ErrorNegocio("Debes indicar el código del proyecto en el Shell.", "datos-invalidos", 400)
+    org_id = organizacion_actual()
+
+    if not excluir:
+        borrados, _ = ProyectoShellExcluido.objects.filter(codigo_shell__iexact=cod).delete()
+        return {"codigo_shell": cod, "excluido": False, "actualizados": borrados}
+
+    vinculado = CatalogoSegmento.objects.select_for_update().filter(
+        tipo=CatalogoSegmento.Tipo.PROYECTO,
+        codigo_shell__iexact=cod,
+        activo=True,
+    ).first()
+    if vinculado is not None:
+        if vinculado.bloqueado_por_codigos:
+            raise ErrorNegocio(
+                f"El proyecto «{vinculado.codigo}» ya emitió códigos y no puede marcarse sin codificación.",
+                "proyecto-bloqueado-por-codigos",
+                409,
+            )
+        crear_o_actualizar_segmento(
+            tipo=CatalogoSegmento.Tipo.PROYECTO,
+            codigo=vinculado.codigo,
+            nombre=vinculado.nombre,
+            codigo_shell=vinculado.codigo_shell,
+            orden=vinculado.orden,
+            activo=False,
+            actor_persona_id=actor_persona_id,
+            actor_nombre=actor_nombre,
+            motivo=motivo or "Marcado sin codificación desde proyectos del Shell",
+        )
+
+    obj, _ = ProyectoShellExcluido.objects.update_or_create(
+        organizacion_id=org_id,
+        codigo_shell=cod,
+        defaults={
+            "nombre_shell": (nombre_shell or "")[:200],
+            "motivo": (motivo or "")[:200],
+        },
+    )
+    return {"codigo_shell": obj.codigo_shell, "excluido": True}
+
+
+def listar_proyectos_shell_excluidos() -> list[dict]:
+    return [
+        {
+            "codigo_shell": e.codigo_shell,
+            "nombre_shell": e.nombre_shell,
+            "motivo": e.motivo,
+            "creado_en": e.creado_en.isoformat(),
+        }
+        for e in ProyectoShellExcluido.objects.all()
+    ]

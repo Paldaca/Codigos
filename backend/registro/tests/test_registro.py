@@ -10,7 +10,7 @@ from django.core.cache import cache
 from django.db import connections
 from django.test import TestCase, TransactionTestCase, override_settings
 
-from catalogos.services import guardar_configuracion, sembrar_catalogos_estandar
+from catalogos.services import crear_o_actualizar_segmento, guardar_configuracion, sembrar_catalogos_estandar
 from cereipo_sso.historial import historial_de
 from cereipo_sso.organizacion import con_organizacion
 from cereipo_sso.pruebas import payload_de_ejemplo, shell_simulado
@@ -70,9 +70,13 @@ class GeneradorYAnulacionesTests(TestCase):
         with con_organizacion("100"):
             guardar_configuracion(sigla="PAL", actor_persona_id="10", actor_nombre="Ana")
             sembrar_catalogos_estandar()
+            crear_o_actualizar_segmento(tipo="proyecto", codigo="14", nombre="Planta Norte")
+            crear_o_actualizar_segmento(tipo="subproyecto", proyecto_codigo="14", codigo="A", nombre="Frente A")
         with con_organizacion("200"):
             guardar_configuracion(sigla="ORI", actor_persona_id="20", actor_nombre="Luis")
             sembrar_catalogos_estandar()
+            crear_o_actualizar_segmento(tipo="proyecto", codigo="14", nombre="Planta Sur")
+            crear_o_actualizar_segmento(tipo="subproyecto", proyecto_codigo="14", codigo="A", nombre="Frente A")
 
     def test_preview_no_avanza_contador_y_sigla_viene_de_org(self):
         with con_organizacion("100"):
@@ -202,6 +206,33 @@ class GeneradorYAnulacionesTests(TestCase):
             self.assertEqual(r_list.status_code, 200)
             self.assertEqual(r_list.json()["total"], 1)
 
+    def test_correo_nuevo_codigo_incluye_proyecto_y_subproyecto(self):
+        from django.core import mail
+
+        with con_organizacion("100"):
+            guardar_configuracion(
+                sigla="PAL",
+                correo_notificacion="control@pal.test",
+                notificar_por_correo=True,
+                actor_persona_id="10",
+                actor_nombre="Ana",
+            )
+            with self.captureOnCommitCallbacks(execute=True):
+                res = reservar_o_generar_lote(
+                    items=[_item_base(motivo="Prueba de correo enriquecido")],
+                    actor_persona_id="10",
+                    actor_nombre="Ana",
+                    origen=CodigoRegistro.Origen.MANUAL,
+                )
+            self.assertEqual(len(res["resultados"]), 1)
+        self.assertEqual(len(mail.outbox), 1)
+        correo = mail.outbox[0]
+        self.assertIn("14 · Planta Norte", correo.body)
+        self.assertIn("A · Frente A", correo.body)
+        html = correo.alternatives[0][0]
+        self.assertIn("14 · Planta Norte", html)
+        self.assertIn("A · Frente A", html)
+
     def test_migracion_mysql_por_empresa_y_continuidad_contador(self):
         datos = {
             "empresas": [
@@ -307,10 +338,12 @@ class GeneradorYAnulacionesTests(TestCase):
 
 class ConcurrenciaContadorTests(TransactionTestCase):
     def setUp(self):
-        with mock.patch("integracion.services.maestros.sincronizar_maestro", return_value={"creados": 1}):
-            with con_organizacion("300"):
-                guardar_configuracion(sigla="CONC", actor_persona_id="1", actor_nombre="Test")
-                sembrar_catalogos_estandar()
+            with mock.patch("integracion.services.maestros.sincronizar_maestro", return_value={"creados": 1}):
+                with con_organizacion("300"):
+                    guardar_configuracion(sigla="CONC", actor_persona_id="1", actor_nombre="Test")
+                    sembrar_catalogos_estandar()
+                    crear_o_actualizar_segmento(tipo="proyecto", codigo="14", nombre="Planta Test")
+                    crear_o_actualizar_segmento(tipo="subproyecto", proyecto_codigo="14", codigo="A", nombre="Frente Test")
 
     def test_reservas_concurrentes_en_postgresql_sin_duplicados(self):
         errores: list[Exception] = []

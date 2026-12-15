@@ -19,6 +19,8 @@ def enviar_correo_nuevo_codigo(
     codigo: str,
     motivo: str,
     actor_nombre: str,
+    proyecto: str = "",
+    subproyecto: str = "",
     destino: str | None = None,
     habilitado: bool | None = None,
 ) -> str | None:
@@ -31,15 +33,22 @@ def enviar_correo_nuevo_codigo(
         "usuario": actor_nombre or "Sistema",
         "fecha": fecha_txt,
         "codigo": codigo,
+        "proyecto": proyecto,
+        "subproyecto": subproyecto,
         "motivo": motivo,
     }
-    texto = (
-        f"Se ha generado un nuevo código:\n"
-        f"Usuario: {contexto['usuario']}\n"
-        f"Fecha: {fecha_txt}\n"
-        f"Código: {codigo}\n"
-        f"Motivo: {motivo}\n"
-    )
+    lineas = [
+        "Se ha generado un nuevo código:",
+        f"Usuario: {contexto['usuario']}",
+        f"Fecha: {fecha_txt}",
+        f"Código: {codigo}",
+    ]
+    if proyecto:
+        lineas.append(f"Proyecto: {proyecto}")
+    if subproyecto:
+        lineas.append(f"Subproyecto: {subproyecto}")
+    lineas.append(f"Motivo: {motivo}")
+    texto = "\n".join(lineas) + "\n"
     try:
         html = render_to_string("registro/emails/nuevo_codigo.html", contexto)
         correo = EmailMultiAlternatives(

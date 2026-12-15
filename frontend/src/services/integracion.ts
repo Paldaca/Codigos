@@ -18,4 +18,10 @@ export const integracionApi = {
       undefined,
       { signal },
     ),
+  sincronizarMaestrosShell: () =>
+    pedir<{ sincronizado: boolean; resumen: Record<string, number>; resultados: MaestroShellItem[] }>(
+      'POST',
+      '/api/integracion/maestros-shell/sincronizar/',
+      {},
+    ),
 }

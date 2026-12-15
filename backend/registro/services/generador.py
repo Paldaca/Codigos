@@ -9,6 +9,7 @@ from django.db import IntegrityError, connection, transaction
 from django.utils.timezone import now
 
 from catalogos.services import (
+    marcar_proyecto_bloqueado,
     marcar_sigla_bloqueada,
     obtener_info_notificacion,
     obtener_sigla_obligatoria,
@@ -275,7 +276,7 @@ def reservar_o_generar_lote(
             grupos_nuevos[item.llave_combinacion].append(item)
 
     estado_inicial = CodigoRegistro.Estado.CONFIRMADO if confirmar_inmediato else CodigoRegistro.Estado.RESERVADO
-    nuevos_para_correo: list[CodigoRegistro] = []
+    nuevos_para_correo: list[tuple[CodigoRegistro, dict[str, str]]] = []
 
     # Orden determinista de llaves evita deadlocks entre transacciones concurrentes.
     for llave in sorted(grupos_nuevos.keys()):
@@ -328,23 +329,31 @@ def reservar_o_generar_lote(
             resultados[item.indice] = _serializar_resultado(
                 reg, repetido=False, etiquetas=s.get("etiquetas")
             )
-            nuevos_para_correo.append(reg)
+            nuevos_para_correo.append((reg, s.get("etiquetas") or {}))
         contador.save(update_fields=["ultimo_consecutivo"])
 
     if nuevos_para_correo:
         marcar_sigla_bloqueada()
+        for num_proy in {reg.numero_proyecto for reg, _ in nuevos_para_correo}:
+            marcar_proyecto_bloqueado(num_proy)
 
     if confirmar_inmediato and origen == CodigoRegistro.Origen.MANUAL and nuevos_para_correo:
         destino, habilitado = obtener_info_notificacion()
         if habilitado and destino:
-            for reg_correo in nuevos_para_correo:
+            for reg_correo, etiquetas in nuevos_para_correo:
                 cod_txt = reg_correo.codigo
                 mot_txt = reg_correo.motivo
+                nom_proy = etiquetas.get("proyecto") or ""
+                nom_sub = etiquetas.get("subproyecto") or ""
+                proy_txt = f"{reg_correo.numero_proyecto} · {nom_proy}" if nom_proy else reg_correo.numero_proyecto
+                sub_txt = f"{reg_correo.subproyecto} · {nom_sub}" if nom_sub else reg_correo.subproyecto
                 transaction.on_commit(
-                    lambda c=cod_txt, m=mot_txt, d=destino, h=habilitado: enviar_correo_nuevo_codigo(
+                    lambda c=cod_txt, m=mot_txt, p=proy_txt, sp=sub_txt, d=destino, h=habilitado: enviar_correo_nuevo_codigo(
                         codigo=c,
                         motivo=m,
                         actor_nombre=actor_nombre,
+                        proyecto=p,
+                        subproyecto=sp,
                         destino=d,
                         habilitado=h,
                     )

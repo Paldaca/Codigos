@@ -60,7 +60,9 @@ class CatalogosTests(TestCase):
     def test_sembrar_y_resolver_disciplina_shell(self):
         with con_organizacion("100"):
             res = sembrar_catalogos_estandar()
-            self.assertGreater(res["creados"], 100)
+            self.assertGreaterEqual(res["creados"], 70)
+            crear_o_actualizar_segmento(tipo="proyecto", codigo="14", nombre="Planta Norte")
+            crear_o_actualizar_segmento(tipo="subproyecto", proyecto_codigo="14", codigo="A", nombre="Frente A")
             seg = validar_y_resolver_segmentos(
                 anio="2026",
                 numero_proyecto="14",
@@ -71,6 +73,7 @@ class CatalogosTests(TestCase):
             )
             self.assertEqual(seg["disciplina"], "C")
             self.assertEqual(seg["disciplina_shell"], "CIV")
+            self.assertEqual(seg["etiquetas"]["subproyecto"], "Frente A")
 
     def test_on_commit_publica_snapshot_no_vacio_con_rls(self):
         with mock.patch("integracion.services.maestros.sincronizar_maestro", return_value={"creados": 1}) as m_sync:
@@ -181,6 +184,12 @@ class CatalogosTests(TestCase):
                 nombre="Planta Norte",
                 codigo_shell="P-014",
             )
+            crear_o_actualizar_segmento(
+                tipo="subproyecto",
+                proyecto_codigo="14",
+                codigo="A",
+                nombre="Frente A",
+            )
             with self.assertRaises(ErrorNegocio) as exc:
                 crear_o_actualizar_segmento(
                     tipo="proyecto",
@@ -201,3 +210,134 @@ class CatalogosTests(TestCase):
             )
             self.assertEqual(seg["numero_proyecto"], "14")
             self.assertEqual(seg["proyecto_shell"], "P-014")
+
+    def test_asignacion_proyectos_shell_exclusiones_y_reasignacion(self):
+        from catalogos.models import CatalogoSegmento
+        from catalogos.services import (
+            asignar_proyecto_shell,
+            asignar_proyectos_shell_pendientes,
+            excluir_proyecto_shell,
+            listar_proyectos_shell_excluidos,
+            marcar_proyecto_bloqueado,
+            reasignar_numero_proyecto,
+        )
+        from core.exceptions import ErrorNegocio
+
+        with con_organizacion("100"):
+            sembrar_catalogos_estandar()
+            p1 = asignar_proyecto_shell(codigo_shell="PRY-ALPHA", nombre="Proyecto Alpha")
+            self.assertEqual(p1.codigo, "01")
+            self.assertEqual(p1.codigo_shell, "PRY-ALPHA")
+
+            crear_o_actualizar_segmento(
+                tipo="subproyecto",
+                proyecto_codigo="01",
+                codigo="A",
+                nombre="Fase Alpha",
+            )
+            reasignado = reasignar_numero_proyecto(segmento_id=p1.pk, nuevo_codigo="08")
+            self.assertEqual(reasignado.codigo, "08")
+            self.assertTrue(
+                CatalogoSegmento.objects.filter(
+                    tipo="subproyecto", proyecto_codigo="08", codigo="A"
+                ).exists()
+            )
+
+            # Tras emitir código en 08, queda bloqueado para reasignar NN
+            marcar_proyecto_bloqueado("08")
+            with self.assertRaises(ErrorNegocio) as exc:
+                reasignar_numero_proyecto(segmento_id=reasignado.pk, nuevo_codigo="09")
+            self.assertEqual(exc.exception.codigo, "proyecto-bloqueado-por-codigos")
+
+            # Excluir uno del Shell y asignar masivamente el resto
+            excluir_proyecto_shell(codigo_shell="PRY-SIN-COD", nombre_shell="Interno sin código", excluir=True)
+            self.assertEqual(len(listar_proyectos_shell_excluidos()), 1)
+
+            lote = asignar_proyectos_shell_pendientes(
+                proyectos=[
+                    {"codigo": "PRY-ALPHA", "nombre": "Proyecto Alpha"},
+                    {"codigo": "PRY-SIN-COD", "nombre": "Interno sin código"},
+                    {"codigo": "PRY-BETA", "nombre": "Proyecto Beta"},
+                ]
+            )
+            self.assertEqual(lote["total"], 1)
+            self.assertEqual(lote["asignados"][0]["codigo"], "01")
+            self.assertEqual(lote["asignados"][0]["codigo_shell"], "PRY-BETA")
+
+    def test_subproyectos_aislados_por_proyecto(self):
+        from core.exceptions import ErrorNegocio
+
+        with con_organizacion("100"):
+            sembrar_catalogos_estandar()
+            crear_o_actualizar_segmento(tipo="proyecto", codigo="04", nombre="Planta 4")
+            crear_o_actualizar_segmento(tipo="proyecto", codigo="05", nombre="Planta 5")
+            crear_o_actualizar_segmento(tipo="subproyecto", proyecto_codigo="04", codigo="A", nombre="Frente Norte 04")
+            crear_o_actualizar_segmento(tipo="subproyecto", proyecto_codigo="05", codigo="A", nombre="Frente Sur 05")
+            crear_o_actualizar_segmento(tipo="subproyecto", proyecto_codigo="04", codigo="B", nombre="Exclusivo 04")
+
+            seg4 = validar_y_resolver_segmentos(
+                anio="2026",
+                numero_proyecto="04",
+                subproyecto="A",
+                departamento="IN",
+                disciplina="C",
+                tipo_documento="PLA",
+            )
+            seg5 = validar_y_resolver_segmentos(
+                anio="2026",
+                numero_proyecto="05",
+                subproyecto="A",
+                departamento="IN",
+                disciplina="C",
+                tipo_documento="PLA",
+            )
+            self.assertEqual(seg4["etiquetas"]["subproyecto"], "Frente Norte 04")
+            self.assertEqual(seg5["etiquetas"]["subproyecto"], "Frente Sur 05")
+
+            # B solo existe en 04, no debe pasar en 05
+            with self.assertRaises(ErrorNegocio):
+                validar_y_resolver_segmentos(
+                    anio="2026",
+                    numero_proyecto="05",
+                    subproyecto="B",
+                    departamento="IN",
+                    disciplina="C",
+                    tipo_documento="PLA",
+                )
+
+            # 0 sigue siendo global para cualquier proyecto
+            seg0 = validar_y_resolver_segmentos(
+                anio="2026",
+                numero_proyecto="05",
+                subproyecto="0",
+                departamento="IN",
+                disciplina="C",
+                tipo_documento="PLA",
+            )
+            self.assertEqual(seg0["subproyecto"], "0")
+
+    def test_admin_organizacion_puede_administrar_proyectos_y_sincronizar(self):
+        with con_organizacion("100"):
+            sembrar_catalogos_estandar()
+
+        payload_admin = payload_de_ejemplo(
+            organizacion={"id": "100", "codigo": "org-100", "nombre": "Org 100", "zona_horaria": "UTC"},
+            es_admin_organizacion=True,
+            aplicacion={
+                "codigo": "codigos",
+                "rol": "consulta",
+                "permisos": ["codigos:inicio:ver"],
+                "disciplinas": "*",
+                "roles": {"consulta": {"permisos": ["codigos:inicio:ver"], "alcance_disciplina": "todas"}},
+            },
+            proyectos=[],
+        )
+        with shell_simulado(payload_admin):
+            self.client.cookies[COOKIE] = "s1"
+            r = self.client.post(
+                "/api/catalogos/proyectos-shell/asignar/",
+                data=json.dumps({"codigo_shell": "PRY-ADM", "nombre": "Proyecto Admin"}),
+                content_type="application/json",
+            )
+            self.assertEqual(r.status_code, 201)
+            self.assertEqual(r.json()["segmento"]["codigo"], "01")

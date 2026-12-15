@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  HelpCircle,
   ListChecks,
   Plus,
 } from 'lucide-react'
@@ -22,7 +23,7 @@ import { catalogosApi } from '../../services/catalogos'
 import { registroApi, type ItemGenerar } from '../../services/registro'
 import type { CatalogosAgrupados, Segmento } from '../../types/catalogos'
 import type { CodigoItem, PrevisualizacionItem } from '../../types/registro'
-import { Aviso, Boton } from '../../ui/componentes'
+import { Aviso, Boton, Dialogo } from '../../ui/componentes'
 import { SelectorBuscable, type OpcionSelector } from '../../ui/SelectorBuscable'
 
 const CLAVE_ULTIMO = 'cereipo-codigos-ultimo-uso'
@@ -103,6 +104,7 @@ export function GeneradorPage({ ir }: { ir: (ruta: string) => void }) {
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [copiado, setCopiado] = useState(false)
+  const [guiaProyectosAbierta, setGuiaProyectosAbierta] = useState(false)
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -140,11 +142,20 @@ export function GeneradorPage({ ir }: { ir: (ruta: string) => void }) {
 
   function actualizarCampo(campo: keyof ItemGenerar, valor: string) {
     setError('')
-    setForm((prev) => ({
-      ...prev,
-      [campo]: valor,
-      clave_idempotencia: campo === 'motivo' ? prev.clave_idempotencia : nuevaClaveIdempotencia(),
-    }))
+    setForm((prev) => {
+      const siguiente: ItemGenerar = {
+        ...prev,
+        [campo]: valor,
+        clave_idempotencia: campo === 'motivo' ? prev.clave_idempotencia : nuevaClaveIdempotencia(),
+      }
+      if (campo === 'numero_proyecto') {
+        const permitidos = catalogos.subproyecto.filter((s) => !s.proyecto_codigo || s.proyecto_codigo === valor)
+        if (!permitidos.some((s) => s.codigo === prev.subproyecto)) {
+          siguiente.subproyecto = encontrarCodigoGeneral(permitidos, '0')
+        }
+      }
+      return siguiente
+    })
   }
 
   async function solicitarVistaPrevia(e: FormEvent) {
@@ -220,27 +231,41 @@ export function GeneradorPage({ ir }: { ir: (ruta: string) => void }) {
     [],
   )
 
-  const aOpciones = (lista: Segmento[], marcarGeneral = false): OpcionSelector[] =>
+  const aOpciones = (lista: Segmento[], marcarGeneral = false, incluirShell = false): OpcionSelector[] =>
     lista.map((s) => ({
       valor: s.codigo,
       codigoCorto: s.codigo,
       texto: s.nombre,
+      detalle: incluirShell && s.codigo_shell ? `Shell: ${s.codigo_shell}` : undefined,
       esGeneral: marcarGeneral && esValorGeneral(s.codigo),
     }))
 
-  const opcionesProyecto = useMemo(() => aOpciones(catalogos.proyecto, true), [catalogos])
-  const opcionesSubproyecto = useMemo(() => aOpciones(catalogos.subproyecto, true), [catalogos])
+  const subproyectosDelProyecto = useMemo(
+    () => catalogos.subproyecto.filter((s) => !s.proyecto_codigo || s.proyecto_codigo === form.numero_proyecto),
+    [catalogos, form.numero_proyecto],
+  )
+
+  const opcionesProyecto = useMemo(() => aOpciones(catalogos.proyecto, true, true), [catalogos])
+  const opcionesSubproyecto = useMemo(() => aOpciones(subproyectosDelProyecto, true), [subproyectosDelProyecto])
   const opcionesDepto = useMemo(() => aOpciones(catalogos.departamento), [catalogos])
   const opcionesDisciplina = useMemo(() => aOpciones(catalogos.disciplina), [catalogos])
   const opcionesTipo = useMemo(() => aOpciones(catalogos.tipo_documento), [catalogos])
 
-  const nombreDe = (tipo: keyof CatalogosAgrupados, cod: string) =>
-    catalogos[tipo].find((s) => s.codigo === cod)?.nombre ?? cod
+  const nombreDe = (tipo: keyof CatalogosAgrupados, cod: string) => {
+    if (tipo === 'subproyecto') {
+      return (
+        catalogos.subproyecto.find((s) => s.codigo === cod && s.proyecto_codigo === form.numero_proyecto)?.nombre ??
+        catalogos.subproyecto.find((s) => s.codigo === cod && !s.proyecto_codigo)?.nombre ??
+        cod
+      )
+    }
+    return catalogos[tipo].find((s) => s.codigo === cod)?.nombre ?? cod
+  }
 
   const resumenEnCurso = [
     `Año: ${form.anio}`,
     `Proyecto: ${form.numero_proyecto} (${nombreDe('proyecto', form.numero_proyecto)})`,
-    `Subproyecto: ${form.subproyecto}`,
+    `Subproyecto: ${form.subproyecto} (${nombreDe('subproyecto', form.subproyecto)})`,
     `Depto: ${nombreDe('departamento', form.departamento)}`,
     `Disciplina: ${nombreDe('disciplina', form.disciplina)}`,
     `Tipo: ${nombreDe('tipo_documento', form.tipo_documento)}`,
@@ -283,7 +308,18 @@ export function GeneradorPage({ ir }: { ir: (ruta: string) => void }) {
             </div>
 
             <div className="field">
-              <span className="field-label">Proyecto</span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span className="field-label">Proyecto</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: '2px 8px', fontSize: 12 }}
+                  onClick={() => setGuiaProyectosAbierta(true)}
+                >
+                  <HelpCircle size={13} aria-hidden="true" />
+                  ¿Cuál es cuál?
+                </button>
+              </div>
               <SelectorBuscable
                 etiqueta="Proyecto"
                 valor={form.numero_proyecto}
@@ -489,6 +525,51 @@ export function GeneradorPage({ ir }: { ir: (ruta: string) => void }) {
           </div>
         </div>
       )}
+
+      <Dialogo
+        abierto={guiaProyectosAbierta}
+        alCerrar={() => setGuiaProyectosAbierta(false)}
+        titulo="Proyectos y subproyectos activos"
+        descripcion="Referencia rápida de equivalencias configuradas en Códigos para tu organización."
+        acciones={
+          <>
+            {puede('codigos:catalogos:administrar') && (
+              <Boton
+                variante="secondary"
+                onClick={() => {
+                  setGuiaProyectosAbierta(false)
+                  ir('/catalogos/')
+                }}
+              >
+                Administrar en Catálogos
+              </Boton>
+            )}
+            <Boton variante="primary" onClick={() => setGuiaProyectosAbierta(false)}>
+              Cerrar
+            </Boton>
+          </>
+        }
+      >
+        <div style={{ display: 'grid', gap: 10, maxHeight: 360, overflowY: 'auto' }}>
+          {catalogos.proyecto.map((p) => {
+            const hijos = catalogos.subproyecto.filter((s) => s.proyecto_codigo === p.codigo)
+            return (
+              <div key={p.codigo} style={{ padding: '8px 10px', border: '1px solid var(--line)', borderRadius: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className="codigo-texto">{p.codigo}</span>
+                  <strong>{p.nombre}</strong>
+                  {p.codigo_shell && <span className="sub-etiqueta">Shell: {p.codigo_shell}</span>}
+                </div>
+                {hijos.length > 0 && (
+                  <div className="tenue" style={{ fontSize: 12.5, marginTop: 4 }}>
+                    Subproyectos: {hijos.map((h) => `${h.codigo} · ${h.nombre}`).join(' | ')}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </Dialogo>
     </section>
   )
 }

@@ -9,34 +9,49 @@ from rest_framework.response import Response
 
 from cereipo_sso.historial import historial_de, serializar_historial
 from core.exceptions import ErrorNegocio
-from integracion.permissions import TieneIdentidad, requiere_permiso, tiene_permiso
+from integracion.models import MaestroShellCache
+from integracion.permissions import (
+    TieneIdentidad,
+    requiere_permiso,
+    requiere_permiso_o_admin,
+    tiene_permiso_o_admin,
+)
 
 from .models import CatalogoSegmento
 from .serializers import (
+    AsignarProyectoShellSerializer,
     ConfiguracionOrganizacionSerializer,
+    ExcluirProyectoShellSerializer,
     LoteSegmentosSerializer,
+    ReasignarNumeroProyectoSerializer,
     RestablecerPlantillaSerializer,
     SegmentoActualizarSerializer,
     SegmentoCrearSerializer,
 )
 from .services import (
     actualizacion_masiva_segmentos,
+    asignar_proyecto_shell,
+    asignar_proyectos_shell_pendientes,
     catalogo_agrupado,
     crear_o_actualizar_segmento,
+    excluir_proyecto_shell,
     guardar_configuracion,
     listar_historial_segmentos,
     listar_instantaneas,
+    listar_proyectos_shell_excluidos,
     obtener_configuracion,
+    reasignar_numero_proyecto,
     restablecer_plantilla_estandar,
     restaurar_instantanea,
     revertir_cambio_segmento,
     sembrar_catalogos_estandar,
+    serializar_segmento,
 )
 
 
 def _puede_leer_catalogos(identidad) -> bool:
     return any(
-        tiene_permiso(identidad, slug)
+        tiene_permiso_o_admin(identidad, slug)
         for slug in ("codigos:registro:ver", "codigos:codigos:generar", "codigos:catalogos:administrar")
     )
 
@@ -61,7 +76,7 @@ def configuracion_organizacion(request):
             }
         )
 
-    if not tiene_permiso(identidad, "codigos:catalogos:administrar"):
+    if not tiene_permiso_o_admin(identidad, "codigos:catalogos:administrar"):
         return Response({"error": "sin-acceso", "mensaje": "Requiere permiso codigos:catalogos:administrar."}, status=403)
     serializer = ConfiguracionOrganizacionSerializer(data=request.data)
     if not serializer.is_valid():
@@ -87,7 +102,7 @@ def configuracion_organizacion(request):
 
 
 @api_view(["GET"])
-@permission_classes([TieneIdentidad, requiere_permiso("codigos:registro:ver")])
+@permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:registro:ver")])
 def historial_configuracion(request):
     config = obtener_configuracion()
     if config is None:
@@ -111,7 +126,7 @@ def segmentos(request):
             return Response({"tipo": tipo, "elementos": datos[tipo]})
         return Response({"segmentos": datos})
 
-    if not tiene_permiso(identidad, "codigos:catalogos:administrar"):
+    if not tiene_permiso_o_admin(identidad, "codigos:catalogos:administrar"):
         return Response({"error": "sin-acceso", "mensaje": "Requiere permiso codigos:catalogos:administrar."}, status=403)
     serializer = SegmentoCrearSerializer(data=request.data)
     if not serializer.is_valid():
@@ -119,6 +134,7 @@ def segmentos(request):
     d = serializer.validated_data
     seg = crear_o_actualizar_segmento(
         tipo=d["tipo"],
+        proyecto_codigo=d["proyecto_codigo"],
         codigo=d["codigo"],
         nombre=d["nombre"],
         codigo_shell=d["codigo_shell"],
@@ -128,22 +144,11 @@ def segmentos(request):
         actor_nombre=identidad.nombre,
         motivo=d["motivo"],
     )
-    return Response(
-        {
-            "id": seg.pk,
-            "tipo": seg.tipo,
-            "codigo": seg.codigo,
-            "nombre": seg.nombre,
-            "codigo_shell": seg.codigo_shell,
-            "orden": seg.orden,
-            "activo": seg.activo,
-        },
-        status=status.HTTP_201_CREATED,
-    )
+    return Response(serializar_segmento(seg), status=status.HTTP_201_CREATED)
 
 
 @api_view(["PATCH"])
-@permission_classes([TieneIdentidad, requiere_permiso("codigos:catalogos:administrar")])
+@permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:catalogos:administrar")])
 def segmento_detalle(request, segmento_id: int):
     seg = get_object_or_404(CatalogoSegmento, pk=segmento_id)
     serializer = SegmentoActualizarSerializer(data=request.data)
@@ -152,6 +157,7 @@ def segmento_detalle(request, segmento_id: int):
     d = serializer.validated_data
     actualizado = crear_o_actualizar_segmento(
         tipo=seg.tipo,
+        proyecto_codigo=seg.proyecto_codigo,
         codigo=seg.codigo,
         nombre=d.get("nombre", seg.nombre),
         codigo_shell=d.get("codigo_shell", seg.codigo_shell),
@@ -161,21 +167,92 @@ def segmento_detalle(request, segmento_id: int):
         actor_nombre=request.cereipo.nombre,
         motivo=d.get("motivo", ""),
     )
-    return Response(
-        {
-            "id": actualizado.pk,
-            "tipo": actualizado.tipo,
-            "codigo": actualizado.codigo,
-            "nombre": actualizado.nombre,
-            "codigo_shell": actualizado.codigo_shell,
-            "orden": actualizado.orden,
-            "activo": actualizado.activo,
-        }
-    )
+    return Response(serializar_segmento(actualizado))
 
 
 @api_view(["POST"])
-@permission_classes([TieneIdentidad, requiere_permiso("codigos:catalogos:administrar")])
+@permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:catalogos:administrar")])
+def reasignar_segmento_proyecto(request, segmento_id: int):
+    serializer = ReasignarNumeroProyectoSerializer(data=request.data)
+    if not serializer.is_valid():
+        raise ErrorNegocio("Datos inválidos.", "datos-invalidos", 400, extra={"detalles": serializer.errors})
+    d = serializer.validated_data
+    actualizado = reasignar_numero_proyecto(
+        segmento_id=segmento_id,
+        nuevo_codigo=d["nuevo_codigo"],
+        actor_persona_id=request.cereipo.persona_id,
+        actor_nombre=request.cereipo.nombre,
+        motivo=d["motivo"],
+    )
+    return Response(serializar_segmento(actualizado))
+
+
+@api_view(["POST"])
+@permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:catalogos:administrar")])
+def asignar_proyecto_shell_vista(request):
+    serializer = AsignarProyectoShellSerializer(data=request.data)
+    if not serializer.is_valid():
+        raise ErrorNegocio("Datos inválidos.", "datos-invalidos", 400, extra={"detalles": serializer.errors})
+    d = serializer.validated_data
+    if d["asignar_todos"]:
+        proyectos = d["proyectos"]
+        if not proyectos:
+            proyectos = [
+                {
+                    "codigo": str((m.datos or {}).get("codigo") or m.clave).strip(),
+                    "nombre": str((m.datos or {}).get("nombre") or (m.datos or {}).get("codigo") or m.clave).strip(),
+                }
+                for m in MaestroShellCache.objects.filter(
+                    entidad=MaestroShellCache.Entidad.PROYECTOS,
+                    activo=True,
+                )
+            ]
+        resumen = asignar_proyectos_shell_pendientes(
+            proyectos=proyectos,
+            actor_persona_id=request.cereipo.persona_id,
+            actor_nombre=request.cereipo.nombre,
+        )
+        return Response(resumen)
+
+    seg = asignar_proyecto_shell(
+        codigo_shell=d["codigo_shell"],
+        nombre=d["nombre"],
+        numero_proyecto=d["numero_proyecto"],
+        actor_persona_id=request.cereipo.persona_id,
+        actor_nombre=request.cereipo.nombre,
+        motivo=d["motivo"],
+    )
+    return Response({"segmento": serializar_segmento(seg)}, status=status.HTTP_201_CREATED)
+
+
+@api_view(["GET"])
+@permission_classes([TieneIdentidad])
+def proyectos_shell_excluidos_vista(request):
+    if not _puede_leer_catalogos(request.cereipo):
+        return Response({"error": "sin-acceso", "mensaje": "No tienes permiso para consultar catálogos."}, status=403)
+    return Response({"resultados": listar_proyectos_shell_excluidos()})
+
+
+@api_view(["POST"])
+@permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:catalogos:administrar")])
+def excluir_proyecto_shell_vista(request):
+    serializer = ExcluirProyectoShellSerializer(data=request.data)
+    if not serializer.is_valid():
+        raise ErrorNegocio("Datos inválidos.", "datos-invalidos", 400, extra={"detalles": serializer.errors})
+    d = serializer.validated_data
+    res = excluir_proyecto_shell(
+        codigo_shell=d["codigo_shell"],
+        nombre_shell=d["nombre_shell"],
+        excluir=d["excluir"],
+        motivo=d["motivo"],
+        actor_persona_id=request.cereipo.persona_id,
+        actor_nombre=request.cereipo.nombre,
+    )
+    return Response(res)
+
+
+@api_view(["POST"])
+@permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:catalogos:administrar")])
 def sembrar_estandar(request):
     resumen = sembrar_catalogos_estandar(
         actor_persona_id=request.cereipo.persona_id,
@@ -185,7 +262,7 @@ def sembrar_estandar(request):
 
 
 @api_view(["POST"])
-@permission_classes([TieneIdentidad, requiere_permiso("codigos:catalogos:administrar")])
+@permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:catalogos:administrar")])
 def restablecer_plantilla(request):
     serializer = RestablecerPlantillaSerializer(data=request.data)
     if not serializer.is_valid():
@@ -202,7 +279,7 @@ def restablecer_plantilla(request):
 
 
 @api_view(["POST"])
-@permission_classes([TieneIdentidad, requiere_permiso("codigos:catalogos:administrar")])
+@permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:catalogos:administrar")])
 def lote_segmentos(request):
     serializer = LoteSegmentosSerializer(data=request.data)
     if not serializer.is_valid():
@@ -219,7 +296,7 @@ def lote_segmentos(request):
 
 
 @api_view(["GET"])
-@permission_classes([TieneIdentidad, requiere_permiso("codigos:catalogos:administrar")])
+@permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:catalogos:administrar")])
 def historial_segmentos(request):
     tipo = request.GET.get("tipo", "").strip()
     resultados = listar_historial_segmentos(tipo=tipo)
@@ -227,7 +304,7 @@ def historial_segmentos(request):
 
 
 @api_view(["POST"])
-@permission_classes([TieneIdentidad, requiere_permiso("codigos:catalogos:administrar")])
+@permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:catalogos:administrar")])
 def revertir_segmento(request, historial_id: int):
     res = revertir_cambio_segmento(
         historial_id,
@@ -238,13 +315,13 @@ def revertir_segmento(request, historial_id: int):
 
 
 @api_view(["GET"])
-@permission_classes([TieneIdentidad, requiere_permiso("codigos:catalogos:administrar")])
+@permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:catalogos:administrar")])
 def instantaneas(request):
     return Response({"resultados": listar_instantaneas()})
 
 
 @api_view(["POST"])
-@permission_classes([TieneIdentidad, requiere_permiso("codigos:catalogos:administrar")])
+@permission_classes([TieneIdentidad, requiere_permiso_o_admin("codigos:catalogos:administrar")])
 def restaurar_instantanea_vista(request, instantanea_id: int):
     res = restaurar_instantanea(
         instantanea_id,

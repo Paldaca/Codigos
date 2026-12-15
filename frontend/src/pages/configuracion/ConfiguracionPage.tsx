@@ -8,6 +8,7 @@ import {
   Edit3,
   ExternalLink,
   History,
+  Lock,
   MoreHorizontal,
   Plus,
   RefreshCw,
@@ -26,7 +27,12 @@ import { useIdentidad } from '../../context/IdentidadContext'
 import { CATALOGO_ORIGINAL } from '../../data/catalogoOriginal'
 import { catalogosApi, type HistorialSegmentoItem } from '../../services/catalogos'
 import { integracionApi, type MaestroShellItem } from '../../services/integracion'
-import type { CatalogosAgrupados, Segmento, TipoSegmento } from '../../types/catalogos'
+import type {
+  CatalogosAgrupados,
+  ProyectoShellExcluido,
+  Segmento,
+  TipoSegmento,
+} from '../../types/catalogos'
 import { Aviso, Boton, Casilla, Dialogo } from '../../ui/componentes'
 
 type TabConfig = 'catalogos' | 'sigla' | 'acceso'
@@ -43,21 +49,28 @@ const TIPOS_ORDEN: TipoSegmento[] = ['proyecto', 'subproyecto', 'departamento', 
 const POR_PAGINA = 25
 
 export function ConfiguracionPage({
+  ruta = '',
   tabInicial = 'catalogos',
   alAbrirAyuda,
 }: {
+  ruta?: string
   tabInicial?: TabConfig
   alAbrirAyuda?: () => void
 }) {
   const { identidad, puede } = useIdentidad()
   const { notificar } = useAvisos()
 
-  const puedeCatalogos = puede('codigos:catalogos:administrar')
-  const puedeAcceso =
-    identidad.tipo === 'listo' &&
-    (identidad.yo.es_admin_organizacion || puede('codigos:administracion:gestionar'))
+  const esAdminOrg = identidad.tipo === 'listo' && identidad.yo.es_admin_organizacion
+  const puedeCatalogos = puede('codigos:catalogos:administrar') || esAdminOrg
+  const puedeAcceso = esAdminOrg || puede('codigos:administracion:gestionar')
+
+  const proyectoUrl = useMemo(() => {
+    const query = ruta.includes('?') ? ruta.split('?')[1] : window.location.search.slice(1)
+    return new URLSearchParams(query).get('proyecto')?.trim().toUpperCase() ?? ''
+  }, [ruta])
 
   const [tab, setTab] = useState<TabConfig>(() => {
+    if (proyectoUrl && puedeCatalogos) return 'catalogos'
     if (tabInicial === 'acceso' && puedeAcceso) return 'acceso'
     if (puedeCatalogos) return 'catalogos'
     return 'acceso'
@@ -66,23 +79,37 @@ export function ConfiguracionPage({
   // Catálogos state
   const [catalogos, setCatalogos] = useState<CatalogosAgrupados | null>(null)
   const [maestrosShell, setMaestrosShell] = useState<MaestroShellItem[]>([])
+  const [proyectosExcluidos, setProyectosExcluidos] = useState<ProyectoShellExcluido[]>([])
   const [historialReciente, setHistorialReciente] = useState<HistorialSegmentoItem[]>([])
   const [tipoActivo, setTipoActivo] = useState<TipoSegmento>('proyecto')
   const [busqueda, setBusqueda] = useState('')
   const [filtroEstado, setFiltroEstado] = useState<'todos' | 'activos' | 'inactivos' | 'personalizados'>('todos')
+  const [filtroProyectoPadre, setFiltroProyectoPadre] = useState<string>('__todos__')
   const [pagina, setPagina] = useState(1)
   const [mostrarFormNuevo, setMostrarFormNuevo] = useState(false)
   const [menuMasAbierto, setMenuMasAbierto] = useState(false)
   const [nuevoCodigo, setNuevoCodigo] = useState('')
   const [nuevoNombre, setNuevoNombre] = useState('')
   const [nuevoShell, setNuevoShell] = useState('')
+  const [nuevoProyectoPadre, setNuevoProyectoPadre] = useState('')
+  const [seleccionNNPorShell, setSeleccionNNPorShell] = useState<Record<string, string>>({})
+  const [mostrarExcluidos, setMostrarExcluidos] = useState(false)
+  const [sincronizando, setSincronizando] = useState(false)
   const [editandoId, setEditandoId] = useState<number | null>(null)
+  const [editCodigo, setEditCodigo] = useState('')
   const [editNombre, setEditNombre] = useState('')
   const [editShell, setEditShell] = useState('')
   const [editOrden, setEditOrden] = useState(0)
   const [modalReset, setModalReset] = useState<{ alcance: 'tipo' | 'todo' } | null>(null)
   const [desactivarPersonalizados, setDesactivarPersonalizados] = useState(true)
   const [modalHistorial, setModalHistorial] = useState(false)
+
+  useEffect(() => {
+    if (proyectoUrl && puedeCatalogos) {
+      setTab('catalogos')
+      setTipoActivo('proyecto')
+    }
+  }, [proyectoUrl, puedeCatalogos])
 
   // Acceso state
   const [ambitos, setAmbitos] = useState<Array<{ proyecto: string; codigo: string; nombre: string; activo: boolean }>>([])
@@ -102,11 +129,13 @@ export function ConfiguracionPage({
         catalogosApi.listarSegmentos(true, signal),
         catalogosApi.listarHistorial('', signal).catch(() => ({ resultados: [] })),
         integracionApi.maestrosShell(undefined, signal).catch(() => ({ resultados: [] })),
+        catalogosApi.listarProyectosShellExcluidos(signal).catch(() => ({ resultados: [] })),
       ])
-        .then(([segRes, histRes, shellRes]) => {
+        .then(([segRes, histRes, shellRes, exclRes]) => {
           setCatalogos(segRes.segmentos)
           setHistorialReciente(histRes.resultados)
           setMaestrosShell(shellRes.resultados)
+          setProyectosExcluidos(exclRes.resultados)
         })
         .catch((e: unknown) => {
           if (e instanceof Error && e.name === 'AbortError') return
@@ -164,14 +193,29 @@ export function ConfiguracionPage({
       if (filtroEstado === 'activos' && !s.activo) return false
       if (filtroEstado === 'inactivos' && s.activo) return false
       if (filtroEstado === 'personalizados' && estadoRespectoOriginal(s) === 'estandar') return false
+      if (tipoActivo === 'subproyecto' && filtroProyectoPadre !== '__todos__') {
+        if ((s.proyecto_codigo || '') !== filtroProyectoPadre) return false
+      }
       if (!q) return true
       return (
         s.codigo.toLowerCase().includes(q) ||
         s.nombre.toLowerCase().includes(q) ||
-        s.codigo_shell.toLowerCase().includes(q)
+        s.codigo_shell.toLowerCase().includes(q) ||
+        (s.proyecto_codigo || '').toLowerCase().includes(q)
       )
     })
-  }, [catalogos, tipoActivo, busqueda, filtroEstado, estadoRespectoOriginal])
+  }, [catalogos, tipoActivo, busqueda, filtroEstado, filtroProyectoPadre, estadoRespectoOriginal])
+
+  const proyectosParaSubproyectos = useMemo(
+    () => (catalogos?.proyecto ?? []).filter((p) => p.activo && p.codigo !== '00'),
+    [catalogos],
+  )
+
+  const mapaNombreProyectoPadre = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const p of catalogos?.proyecto ?? []) m.set(p.codigo, p.nombre)
+    return m
+  }, [catalogos])
 
   const totalPaginas = Math.max(1, Math.ceil(segmentosFiltrados.length / POR_PAGINA))
   const paginaSegura = Math.min(pagina, totalPaginas)
@@ -204,6 +248,117 @@ export function ConfiguracionPage({
     return m
   }, [opcionesShell])
 
+  const proyectosShellDisponibles = useMemo(
+    () =>
+      maestrosShell
+        .filter((m) => m.entidad === 'shell.proyectos')
+        .map((m) => ({
+          codigo: (m.datos.codigo || m.clave || '').toUpperCase(),
+          nombre: m.datos.nombre || m.datos.codigo || m.clave,
+        }))
+        .filter((o) => o.codigo)
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+    [maestrosShell],
+  )
+
+  const pendientesShell = useMemo(() => {
+    const vinculados = new Set(
+      (catalogos?.proyecto ?? [])
+        .filter((p) => p.activo && p.codigo_shell)
+        .map((p) => p.codigo_shell.toUpperCase()),
+    )
+    const excluidos = new Set(proyectosExcluidos.map((e) => e.codigo_shell.toUpperCase()))
+    return proyectosShellDisponibles.filter((p) => !vinculados.has(p.codigo) && !excluidos.has(p.codigo))
+  }, [proyectosShellDisponibles, catalogos, proyectosExcluidos])
+
+  const numerosProyectoLibres = useMemo(() => {
+    const usados = new Set((catalogos?.proyecto ?? []).map((p) => p.codigo))
+    const libres: string[] = []
+    for (let i = 1; i <= 99; i++) {
+      const cod = String(i).padStart(2, '0')
+      if (!usados.has(cod)) libres.push(cod)
+    }
+    return libres
+  }, [catalogos])
+
+  async function sincronizarDelShell() {
+    setError('')
+    setSincronizando(true)
+    try {
+      const res = await integracionApi.sincronizarMaestrosShell()
+      setMaestrosShell(res.resultados)
+      if (res.sincronizado) {
+        notificar('Catálogos del Shell sincronizados', 'Proyectos y disciplinas actualizados.', 'ok')
+      } else {
+        notificar('No se pudo contactar al Shell', 'Se muestran los datos locales guardados.', 'warn')
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSincronizando(false)
+    }
+  }
+
+  async function asignarProyectoPendiente(p: { codigo: string; nombre: string }) {
+    setError('')
+    setEnviando(true)
+    try {
+      const elegido = seleccionNNPorShell[p.codigo] || ''
+      const res = await catalogosApi.asignarProyectoShell({
+        codigo_shell: p.codigo,
+        nombre: p.nombre,
+        numero_proyecto: elegido,
+      })
+      const seg = res.segmento
+      notificar('Proyecto asignado', seg ? `${seg.codigo} · ${seg.nombre}` : p.nombre, 'ok')
+      cargarCatalogos()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  async function asignarTodosPendientes() {
+    if (pendientesShell.length === 0) return
+    setError('')
+    setEnviando(true)
+    try {
+      const res = await catalogosApi.asignarProyectoShell({
+        asignar_todos: true,
+        proyectos: pendientesShell,
+      })
+      notificar('Proyectos asignados', `${res.total ?? 0} proyecto(s) vinculados automáticamente.`, 'ok')
+      cargarCatalogos()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  async function alternarExclusionShell(codigoShell: string, nombreShell: string, excluir: boolean) {
+    setError('')
+    setEnviando(true)
+    try {
+      await catalogosApi.excluirProyectoShell({
+        codigo_shell: codigoShell,
+        nombre_shell: nombreShell,
+        excluir,
+      })
+      notificar(
+        excluir ? 'Proyecto marcado sin codificación' : 'Proyecto habilitado para codificación',
+        `${codigoShell} · ${nombreShell}`,
+        'ok',
+      )
+      cargarCatalogos()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setEnviando(false)
+    }
+  }
+
   async function sembrarPlantilla() {
     setError('')
     setEnviando(true)
@@ -225,6 +380,7 @@ export function ConfiguracionPage({
     try {
       await catalogosApi.crearSegmento({
         tipo: tipoActivo,
+        proyecto_codigo: tipoActivo === 'subproyecto' ? nuevoProyectoPadre : '',
         codigo: nuevoCodigo,
         nombre: nuevoNombre,
         codigo_shell: nuevoShell,
@@ -247,13 +403,25 @@ export function ConfiguracionPage({
     setError('')
     setEnviando(true)
     try {
+      let codigoActual = seg.codigo
+      const nuevoNum = editCodigo.trim().toUpperCase()
+      if (
+        seg.tipo === 'proyecto' &&
+        seg.codigo !== '00' &&
+        !seg.bloqueado_por_codigos &&
+        nuevoNum &&
+        nuevoNum !== seg.codigo
+      ) {
+        const reasignado = await catalogosApi.reasignarNumeroProyecto(seg.id, nuevoNum)
+        codigoActual = reasignado.codigo
+      }
       await catalogosApi.actualizarSegmento(seg.id, {
         nombre: editNombre.trim(),
         codigo_shell: editShell.trim().toUpperCase(),
         orden: editOrden,
       })
       setEditandoId(null)
-      notificar('Segmento actualizado', `${seg.codigo} · ${editNombre.trim()}`, 'ok')
+      notificar('Segmento actualizado', `${codigoActual} · ${editNombre.trim()}`, 'ok')
       cargarCatalogos()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -335,13 +503,18 @@ export function ConfiguracionPage({
   if (!puedeCatalogos && !puedeAcceso) {
     return (
       <section className="pagina-clean">
-        <Aviso tono="warn">No tienes permisos para administrar la configuración de Códigos.</Aviso>
+        <Aviso tono="warn">
+          No tienes permisos para administrar los catálogos ni la configuración de Códigos (requiere el permiso{' '}
+          <code>codigos:catalogos:administrar</code> o ser administrador de la organización en el Shell).
+        </Aviso>
       </section>
     )
   }
 
   const infoActual = TIPOS_INFO[tipoActivo]
   const origenShell = obtenerOrigenShell()
+  const mostrarColProyectoPadre = tipoActivo === 'subproyecto'
+  const colSpanTabla = 4 + (soportaVinculoShell ? 1 : 0) + (mostrarColProyectoPadre ? 1 : 0)
 
   return (
     <section className="pagina-clean">
@@ -419,13 +592,34 @@ export function ConfiguracionPage({
             </div>
 
             <div className="fila-botones" style={{ position: 'relative' }}>
+              {tipoActivo === 'proyecto' && (
+                <Boton
+                  variante="secondary"
+                  tamano="sm"
+                  cargando={sincronizando}
+                  disabled={sincronizando || enviando}
+                  onClick={sincronizarDelShell}
+                >
+                  <RefreshCw size={14} aria-hidden="true" />
+                  Sincronizar del Shell
+                </Boton>
+              )}
               {totalCatalogo === 0 && (
                 <Boton variante="secondary" tamano="sm" cargando={enviando} onClick={sembrarPlantilla}>
                   <Database size={15} aria-hidden="true" />
                   Cargar plantilla original
                 </Boton>
               )}
-              <Boton variante="primary" tamano="sm" onClick={() => setMostrarFormNuevo((v) => !v)}>
+              <Boton
+                variante="primary"
+                tamano="sm"
+                onClick={() => {
+                  if (tipoActivo === 'subproyecto' && filtroProyectoPadre !== '__todos__') {
+                    setNuevoProyectoPadre(filtroProyectoPadre)
+                  }
+                  setMostrarFormNuevo((v) => !v)
+                }}
+              >
                 <Plus size={15} aria-hidden="true" />
                 Nuevo
               </Boton>
@@ -512,9 +706,149 @@ export function ConfiguracionPage({
             </div>
           </div>
 
+          {tipoActivo === 'proyecto' && pendientesShell.length > 0 && (
+            <div
+              style={{
+                padding: '14px 18px',
+                borderTop: '1px solid var(--line)',
+                background: 'var(--bg-soft, #f8fafc)',
+                display: 'grid',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div>
+                  <strong style={{ fontSize: 13.5 }}>
+                    Proyectos del Shell sin asignar ({pendientesShell.length})
+                  </strong>
+                  <p className="tenue" style={{ margin: '2px 0 0', fontSize: 12.5 }}>
+                    Asígnales un número automático (NN), elige uno libre o márcalos como sin codificación.
+                  </p>
+                </div>
+                <Boton variante="primary" tamano="sm" disabled={enviando} onClick={asignarTodosPendientes}>
+                  <Check size={14} aria-hidden="true" />
+                  Asignar todos automáticamente
+                </Boton>
+              </div>
+
+              <div style={{ display: 'grid', gap: 8 }}>
+                {pendientesShell.map((p) => {
+                  const esDestacado = proyectoUrl === p.codigo
+                  const nnElegido = seleccionNNPorShell[p.codigo] ?? ''
+                  return (
+                    <div
+                      key={p.codigo}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        flexWrap: 'wrap',
+                        padding: '8px 12px',
+                        borderRadius: 'var(--r-md, 8px)',
+                        border: esDestacado ? '1.5px solid var(--primary, #5b21b6)' : '1px solid var(--line)',
+                        background: '#fff',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span className="codigo-texto">{p.codigo}</span>
+                        <span style={{ fontWeight: 500 }}>{p.nombre}</span>
+                        {esDestacado && <span className="sub-etiqueta">Solicitado</span>}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <select
+                          aria-label={`Número para ${p.nombre}`}
+                          value={nnElegido}
+                          onChange={(e) =>
+                            setSeleccionNNPorShell((prev) => ({ ...prev, [p.codigo]: e.target.value }))
+                          }
+                        >
+                          <option value="">
+                            Automático ({numerosProyectoLibres[0] ?? 'sin libres'})
+                          </option>
+                          {numerosProyectoLibres.map((n) => (
+                            <option key={n} value={n}>
+                              {n}
+                            </option>
+                          ))}
+                        </select>
+                        <Boton
+                          variante="primary"
+                          tamano="sm"
+                          disabled={enviando}
+                          onClick={() => asignarProyectoPendiente(p)}
+                        >
+                          Asignar
+                        </Boton>
+                        <Boton
+                          variante="ghost"
+                          tamano="sm"
+                          disabled={enviando}
+                          onClick={() => alternarExclusionShell(p.codigo, p.nombre, true)}
+                        >
+                          No lleva codificación
+                        </Boton>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {tipoActivo === 'proyecto' && proyectosExcluidos.length > 0 && (
+            <div style={{ padding: '10px 18px', borderTop: '1px solid var(--line)' }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setMostrarExcluidos((v) => !v)}
+              >
+                {mostrarExcluidos ? 'Ocultar' : 'Ver'} proyectos del Shell sin codificación ({proyectosExcluidos.length})
+              </button>
+              {mostrarExcluidos && (
+                <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+                  {proyectosExcluidos.map((ex) => (
+                    <div
+                      key={ex.codigo_shell}
+                      style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}
+                    >
+                      <span>
+                        <span className="codigo-texto">{ex.codigo_shell}</span> {ex.nombre_shell || ex.codigo_shell}
+                      </span>
+                      <Boton
+                        variante="secondary"
+                        tamano="sm"
+                        disabled={enviando}
+                        onClick={() => alternarExclusionShell(ex.codigo_shell, ex.nombre_shell, false)}
+                      >
+                        Habilitar para codificación
+                      </Boton>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {mostrarFormNuevo && (
             <form onSubmit={agregarSegmento} className="esquema-nuevo-form">
               <div className="filtros-avanzados" style={{ padding: 0, border: 0, background: 'transparent' }}>
+                {tipoActivo === 'subproyecto' && (
+                  <label className="field">
+                    <span className="field-label">Proyecto padre</span>
+                    <select
+                      value={nuevoProyectoPadre}
+                      onChange={(e) => setNuevoProyectoPadre(e.target.value)}
+                    >
+                      <option value="">Global (todos los proyectos)</option>
+                      {proyectosParaSubproyectos.map((p) => (
+                        <option key={p.codigo} value={p.codigo}>
+                          {p.codigo} · {p.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label className="field">
                   <span className="field-label">Código</span>
                   <input
@@ -592,6 +926,24 @@ export function ConfiguracionPage({
             </div>
 
             <div className="filtros-linea">
+              {tipoActivo === 'subproyecto' && (
+                <select
+                  aria-label="Filtrar por proyecto padre"
+                  value={filtroProyectoPadre}
+                  onChange={(e) => {
+                    setFiltroProyectoPadre(e.target.value)
+                    setPagina(1)
+                  }}
+                >
+                  <option value="__todos__">Todos los proyectos</option>
+                  <option value="">Solo globales</option>
+                  {proyectosParaSubproyectos.map((p) => (
+                    <option key={p.codigo} value={p.codigo}>
+                      {p.codigo} · {p.nombre}
+                    </option>
+                  ))}
+                </select>
+              )}
               {[
                 { id: 'todos', lbl: 'Todos' },
                 { id: 'activos', lbl: 'Activos' },
@@ -618,6 +970,7 @@ export function ConfiguracionPage({
               <thead>
                 <tr>
                   <th>Código</th>
+                  {mostrarColProyectoPadre && <th>Proyecto</th>}
                   <th>Nombre</th>
                   {soportaVinculoShell && <th>{tipoActivo === 'proyecto' ? 'Proyecto Shell' : 'Disciplina Shell'}</th>}
                   <th>Estado</th>
@@ -628,7 +981,7 @@ export function ConfiguracionPage({
                 {cargando &&
                   [0, 1, 2, 3].map((n) => (
                     <tr key={n}>
-                      <td colSpan={soportaVinculoShell ? 5 : 4}>
+                      <td colSpan={colSpanTabla}>
                         <div className="esqueleto" style={{ height: 20 }} />
                       </td>
                     </tr>
@@ -639,16 +992,41 @@ export function ConfiguracionPage({
                     const enEdicion = editandoId === s.id
                     const esGeneral = (s.tipo === 'proyecto' || s.tipo === 'subproyecto') && esValorGeneral(s.codigo)
                     const origen = estadoRespectoOriginal(s)
+                    const puedeCambiarNN = enEdicion && s.tipo === 'proyecto' && s.codigo !== '00' && !s.bloqueado_por_codigos
 
                     return (
                       <tr key={s.id} className={!s.activo ? 'fila-inactiva' : undefined}>
                         <td>
                           <div className="celda-codigo">
-                            <span className="codigo-texto">{s.codigo}</span>
+                            {puedeCambiarNN ? (
+                              <input
+                                type="text"
+                                className="input-inline"
+                                style={{ width: 68 }}
+                                maxLength={2}
+                                value={editCodigo}
+                                onChange={(e) => setEditCodigo(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                                title="Número NN (2 dígitos)"
+                              />
+                            ) : (
+                              <span className="codigo-texto">{s.codigo}</span>
+                            )}
+                            {s.tipo === 'proyecto' && s.bloqueado_por_codigos && (
+                              <span title="Ya tiene códigos emitidos; el número NN está bloqueado">
+                                <Lock size={12} aria-hidden="true" />
+                              </span>
+                            )}
                             {esGeneral && <span className="sub-etiqueta">General</span>}
                             {origen === 'propio' && <span className="sub-etiqueta">Propio</span>}
                           </div>
                         </td>
+                        {mostrarColProyectoPadre && (
+                          <td>
+                            {s.proyecto_codigo
+                              ? `${s.proyecto_codigo} · ${mapaNombreProyectoPadre.get(s.proyecto_codigo) ?? ''}`
+                              : 'Global'}
+                          </td>
+                        )}
                         <td className="principal">
                           {enEdicion ? (
                             <input
@@ -736,6 +1114,7 @@ export function ConfiguracionPage({
                                   tamano="sm"
                                   onClick={() => {
                                     setEditandoId(s.id)
+                                    setEditCodigo(s.codigo)
                                     setEditNombre(s.nombre)
                                     setEditShell(s.codigo_shell)
                                     setEditOrden(s.orden)
@@ -754,7 +1133,7 @@ export function ConfiguracionPage({
 
                 {!cargando && visibles.length === 0 && (
                   <tr>
-                    <td colSpan={soportaVinculoShell ? 5 : 4}>
+                    <td colSpan={colSpanTabla}>
                       <div className="vacio">
                         <p className="vacio-titulo">
                           {totalCatalogo === 0 ? 'Sin catálogo cargado' : 'Sin resultados'}

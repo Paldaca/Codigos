@@ -5,7 +5,7 @@
 
 ## 1. Estabilización y cierre de integración
 - [x] Fase 5 (`5.1`–`5.6`) implementada en local (`core`, `integracion`, `catalogos`, `registro`, `api`)
-- [ ] Consolidar ajustes en curso en `api/`, `catalogos/`, `registro/` y `frontend/` (configuración / generador / integración)
+- [x] Consolidar proyectos del Shell (`asignar`, `reasignar` antes de emitir códigos, `excluir`), subproyectos por proyecto, correo con proyecto/subproyecto y permisos admin en `integracion/`, `catalogos/`, `registro/` y `frontend/`
 - [ ] Verificar versión fijada de `cereipo-sso` en `requirements.txt` tras cierre de F9 en `Cereipo Kit`
 
 ## 2. Corte a producción (F13)

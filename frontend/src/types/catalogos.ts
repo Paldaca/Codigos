@@ -16,11 +16,20 @@ export type TipoSegmento =
 export type Segmento = {
   id: number
   tipo: TipoSegmento
+  proyecto_codigo: string
   codigo: string
   nombre: string
   codigo_shell: string
   orden: number
   activo: boolean
+  bloqueado_por_codigos?: boolean
+}
+
+export type ProyectoShellExcluido = {
+  codigo_shell: string
+  nombre_shell: string
+  motivo: string
+  creado_en: string
 }
 
 export type CatalogosAgrupados = Record<TipoSegmento, Segmento[]>

@@ -1,7 +1,7 @@
 # AI_CONTEXT — Códigos (rama `Cereipo`)
 
 > Enciclopedia técnica para asistentes de IA e ingeniería.
-> Reglas: [`AGENT_RULES.md`](AGENT_RULES.md) · Trabajo en curso: [`PLAN_ACTIVO.md`](PLAN_ACTIVO.md). Revisado: 2026-12-10.
+> Reglas: [`AGENT_RULES.md`](AGENT_RULES.md) · Trabajo en curso: [`PLAN_ACTIVO.md`](PLAN_ACTIVO.md). Revisado: 2026-12-15.
 
 ## 1. Qué es
 
@@ -17,7 +17,7 @@ Stack: Python 3.12 · Django 6.1 · DRF · PostgreSQL 17 (RLS `D-27`, `cereipo_c
 Regla `D-19` verificada en `backend/.importlinter` (`lint-imports`, 5 contratos):
 - `core`: validadores, excepciones, utilidades (sin imports de negocio ni integración).
 - `integracion`: SSO, manifiesto, `/salud/`, ámbitos, maestros `codigos.catalogos`, avisos, RLS.
-- `catalogos`: `ConfiguracionOrganizacion`, `CatalogoSegmento`, `InstantaneaCatalogo` y `services/`.
+- `catalogos`: `ConfiguracionOrganizacion`, `CatalogoSegmento` (con `proyecto_codigo` para subproyectos por proyecto y `bloqueado_por_codigos`), `InstantaneaCatalogo`, `ProyectoShellExcluido` y `services/`.
 - `registro`: `ContadorSecuencia`, `CodigoRegistro`, `SolicitudAnulacion`, `services/` y `migrar_desde_mysql` (solo importa `catalogos.services`).
 - `api`: servicio `codigos/generar-codigos` (solo importa `catalogos.services`, `registro.services` e `integracion.permissions`).
 

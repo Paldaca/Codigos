@@ -8,11 +8,13 @@ from django.conf import settings
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_POST
 
 from cereipo_sso.decoradores import requiere_identidad, respuesta_sin_identidad
 
 from .models import AmbitoPropio, MaestroShellCache
+from .permissions import tiene_permiso_o_admin
+from .services.maestros import refrescar_maestros_shell_seguro
 from .services.salud import OK, revisar_base, revisar_redis
 
 log = logging.getLogger("integracion")
@@ -87,12 +89,18 @@ def ambitos(request):
 @requiere_identidad
 def maestros_shell(request):
     i = request.cereipo
-    permitidos = ("codigos:inicio:ver", "codigos:registro:ver", "codigos:codigos:generar", "codigos:catalogos:administrar")
-    if not any(i.puede(p) for p in permitidos):
+    if not tiene_permiso_o_admin(
+        i,
+        "codigos:inicio:ver",
+        "codigos:registro:ver",
+        "codigos:codigos:generar",
+        "codigos:catalogos:administrar",
+    ):
         return JsonResponse({"error": "sin-acceso", "mensaje": "No tienes permiso para consultar maestros."}, status=403)
     entidad = request.GET.get("entidad", "").strip()
     if entidad and entidad not in MaestroShellCache.Entidad.values:
         return JsonResponse({"error": "datos-invalidos", "mensaje": f"Entidad inválida: {entidad!r}."}, status=400)
+    refrescar_maestros_shell_seguro(forzar=request.GET.get("refrescar") == "1")
     qs = MaestroShellCache.objects.filter(activo=True)
     if entidad:
         qs = qs.filter(entidad=entidad)
@@ -102,5 +110,29 @@ def maestros_shell(request):
                 {"entidad": m.entidad, "clave": m.clave, "datos": m.datos}
                 for m in qs[:500]
             ]
+        }
+    )
+
+
+@never_cache
+@require_POST
+@requiere_identidad
+def sincronizar_maestros_shell(request):
+    i = request.cereipo
+    if not tiene_permiso_o_admin(i, "codigos:catalogos:administrar"):
+        return JsonResponse(
+            {"error": "sin-acceso", "mensaje": "Requiere permiso codigos:catalogos:administrar."},
+            status=403,
+        )
+    resumen = refrescar_maestros_shell_seguro(forzar=True)
+    qs = MaestroShellCache.objects.filter(activo=True)
+    return JsonResponse(
+        {
+            "sincronizado": resumen is not None,
+            "resumen": resumen or {},
+            "resultados": [
+                {"entidad": m.entidad, "clave": m.clave, "datos": m.datos}
+                for m in qs[:500]
+            ],
         }
     )

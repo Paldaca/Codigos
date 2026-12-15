@@ -6,21 +6,9 @@ export function obtenerAniosOriginales(): string[] {
   return Array.from({ length: 4 }, (_, i) => String(actual - 2 + i))
 }
 
-const PROYECTOS_ORIG: Array<[string, string]> = [
-  ['00', 'General (sin proyecto)'],
-  ...Array.from({ length: 99 }, (_, i): [string, string] => {
-    const cod = String(i + 1).padStart(2, '0')
-    return [cod, `Proyecto ${cod}`]
-  }),
-]
+const PROYECTOS_ORIG: Array<[string, string]> = [['00', 'General (sin proyecto)']]
 
-const SUBPROYECTOS_ORIG: Array<[string, string]> = [
-  ['0', 'General / Sin subproyecto'],
-  ...Array.from({ length: 26 }, (_, i): [string, string] => {
-    const letra = String.fromCharCode(65 + i)
-    return [letra, `Subproyecto ${letra}`]
-  }),
-]
+const SUBPROYECTOS_ORIG: Array<[string, string]> = [['0', 'General / Sin subproyecto']]
 
 const DEPARTAMENTOS_ORIG: Array<[string, string]> = [
   ['GG', 'Gerencia General'],
@@ -106,11 +94,13 @@ function construirLista(tipo: Segmento['tipo'], pares: Array<[string, string]>):
   return pares.map(([codigo, nombre], idx) => ({
     id: -(idx + 1),
     tipo,
+    proyecto_codigo: '',
     codigo,
     nombre,
     codigo_shell: '',
     orden: idx + 1,
     activo: true,
+    bloqueado_por_codigos: false,
   }))
 }
 

@@ -33,6 +33,8 @@ class ApiServicioGenerarCodigosTests(TestCase):
         with con_organizacion("100"):
             guardar_configuracion(sigla="PAL", actor_persona_id="10", actor_nombre="Ana")
             sembrar_catalogos_estandar()
+            crear_o_actualizar_segmento(tipo="proyecto", codigo="14", nombre="Planta Norte")
+            crear_o_actualizar_segmento(tipo="subproyecto", proyecto_codigo="14", codigo="A", nombre="Frente A")
 
         self.auths = {
             "servicios": {

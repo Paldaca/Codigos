@@ -18,6 +18,18 @@
         <td style="padding: 8px;"><strong>Código:</strong></td>
         <td style="padding: 8px; color: #5b21b6;"><strong>{{ codigo }}</strong></td>
     </tr>
+    {% if proyecto %}
+    <tr style="background-color: #f8fafc;">
+        <td style="padding: 8px;"><strong>Proyecto:</strong></td>
+        <td style="padding: 8px;">{{ proyecto }}</td>
+    </tr>
+    {% endif %}
+    {% if subproyecto %}
+    <tr>
+        <td style="padding: 8px;"><strong>Subproyecto:</strong></td>
+        <td style="padding: 8px;">{{ subproyecto }}</td>
+    </tr>
+    {% endif %}
     <tr style="background-color: #f8fafc;">
         <td style="padding: 8px;"><strong>Motivo:</strong></td>
         <td style="padding: 8px;">{{ motivo }}</td>
