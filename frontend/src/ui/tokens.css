@@ -9,23 +9,35 @@
   --ink-400: #7A889C;
   --ink-300: #A9B5C6;
 
-  /* Superficies */
+  /* Superficies (armonizadas con el tinte Morado Pastel del módulo Códigos) */
   --bg: #FFFFFF;
-  --bg-soft: #F5F8FA;
+  --bg-soft: #F6F3FC;
   --surface: #FFFFFF;
-  --surface-2: #F9FBFC;
-  --surface-app: #FBFCFD;
-  --line: #E3E8EF;
-  --line-strong: #D2D9E3;
+  --surface-2: #FAF8FE;
+  --surface-app: #FAF8FE;
+  --line: #E6E1F2;
+  --line-strong: #D5CCE9;
 
-  /* Acento (verde azulado) */
-  --accent-50: #E9F7F6;
-  --accent-100: #CDEDEA;
-  --accent-300: #7FD6CF;
-  --accent-500: #12B5AE;
-  --accent-600: #0B7F7A;
-  --accent-700: #096B67;
-  --accent-light: #5FE0D8;
+  /* Paleta pastel federada del módulo Códigos (derivada de --brand-purple #9883E5) */
+  --mod-tint: #F8F5FF;
+  --mod-50: #F3EFFC;
+  --mod-100: #E5DCFA;
+  --mod-200: #CFC0F5;
+  --mod-300: #B5A0EE;
+  --mod-500: #9883E5;
+  --mod-600: #6D4CC2;
+  --mod-700: #5738A8;
+  --mod-ring: 0 0 0 4px rgba(152, 131, 229, .22);
+  --mod-shadow: 0 1px 2px rgba(11, 27, 51, .05), 0 14px 32px -12px rgba(109, 76, 194, .22);
+
+  /* Acento activo del módulo (Morado Pastel accesible AA) */
+  --accent-50: #F3EFFC;
+  --accent-100: #E5DCFA;
+  --accent-300: #B5A0EE;
+  --accent-500: #9883E5;
+  --accent-600: #6D4CC2;
+  --accent-700: #5738A8;
+  --accent-light: #C8B9F6;
 
   /* Marca: verde = principal (Shell); cada módulo usa su propio color */
   --brand-green: #23CE6B;
@@ -74,9 +86,9 @@
   --shadow-md: 0 1px 2px rgba(11, 27, 51, .05), 0 8px 24px -8px rgba(11, 27, 51, .12);
   --shadow-lg: 0 2px 4px rgba(11, 27, 51, .04), 0 24px 48px -16px rgba(11, 27, 51, .18);
   --shadow-xl: 0 4px 8px rgba(11, 27, 51, .04), 0 40px 80px -24px rgba(11, 27, 51, .25);
-  --shadow-action: 0 1px 2px rgba(11, 27, 51, .12), 0 8px 20px -8px rgba(11, 127, 122, .55);
-  --ring-focus: 0 0 0 3px rgba(11, 127, 122, .18);
-  --ring-live: 0 0 0 4px rgba(18, 181, 174, .18);
+  --shadow-action: 0 1px 2px rgba(11, 27, 51, .10), 0 8px 20px -8px rgba(109, 76, 194, .48);
+  --ring-focus: 0 0 0 3px rgba(109, 76, 194, .20);
+  --ring-live: 0 0 0 4px rgba(152, 131, 229, .24);
   --ring-danger: 0 0 0 3px rgba(180, 35, 24, .15);
 
   /* Diseño y movimiento */

@@ -6,6 +6,7 @@
 ## 1. Estabilización y cierre de integración
 - [x] Fase 5 (`5.1`–`5.6`) implementada en local (`core`, `integracion`, `catalogos`, `registro`, `api`)
 - [x] Consolidar proyectos del Shell (`asignar`, `reasignar` antes de emitir códigos, `excluir`), subproyectos por proyecto, correo con proyecto/subproyecto y permisos admin en `integracion/`, `catalogos/`, `registro/` y `frontend/`
+- [x] Prototipo animado de **Configuración de Códigos** con zoom dividido (`VisorZoomSegmentos`), formularios enriquecidos reutilizables (`TarjetaFormulario`, `CampoEnriquecido`, `Conmutador`) y paleta **Morado Pastel** (`--mod-*`) declarada en `Cereipo_desing_system.md`
 - [ ] Verificar versión fijada de `cereipo-sso` en `requirements.txt` tras cierre de F9 en `Cereipo Kit`
 
 ## 2. Corte a producción (F13)

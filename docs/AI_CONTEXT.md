@@ -7,7 +7,7 @@
 
 Aplicación **Códigos** (`APP_CODIGO = "codigos"`, API local `8102`, web `5192`, contenedor `8053`) para **configurar, generar, consultar y anular códigos estructurados de documentos y planos** en 8 segmentos:
 
-1. **Modo manual (SPA React):** embebida en Cereipo Shell mediante `@cereipo/embed` + `@cereipo/ui`.
+1. **Modo manual (SPA React):** embebida en Cereipo Shell mediante `@cereipo/embed` + `@cereipo/ui`, con identidad cromática **Morado Pastel** (`--mod-*` en `frontend/src/ui/tokens.css`) y componentes reutilizables de zoom y formularios enriquecidos (`VisorZoomSegmentos`, `TarjetaFormulario`, `CampoEnriquecido`, `Conmutador` en `frontend/src/ui/componentes.tsx`).
 2. **Modo automático (`D-16` `codigos/generar-codigos`):** consumida por apps autorizadas (principalmente `Control de Documentos`) vía HMAC-SHA256 (`X-Cereipo-*`) con reserva en lote, confirmación, anulación, consulta y catálogos activos.
 
 ## 2. Arquitectura Django (`backend/`)

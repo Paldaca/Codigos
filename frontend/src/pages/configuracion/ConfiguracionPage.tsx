@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react'
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   CheckCircle2,
   ChevronLeft,
@@ -8,16 +9,21 @@ import {
   Database,
   Edit3,
   ExternalLink,
+  FolderKanban,
+  GitBranch,
+  Hash,
   HelpCircle,
   History,
+  Layers,
   Lock,
   MoreHorizontal,
   Plus,
   RefreshCw,
   RotateCcw,
-  Save,
   Search,
   Shield,
+  Sparkles,
+  Tag,
   X,
 } from 'lucide-react'
 import { obtenerOrigenShell } from '@cereipo/embed'
@@ -35,21 +41,57 @@ import type {
   Segmento,
   TipoSegmento,
 } from '../../types/catalogos'
-import { Aviso, Boton, Casilla, Dialogo, Etiqueta } from '../../ui/componentes'
+import {
+  Aviso,
+  Boton,
+  CampoEnriquecido,
+  Casilla,
+  Dialogo,
+  Etiqueta,
+  TarjetaFormulario,
+  VisorZoomSegmentos,
+  type SegmentoVisor,
+} from '../../ui/componentes'
 
 type TabConfig = 'catalogos' | 'sigla' | 'acceso'
 type PasoConfig = 'sigla' | 'proyectos' | 'catalogos' | 'acceso' | null
 type TipoTecnico = 'departamento' | 'disciplina' | 'tipo_documento'
+type ModoFormProyecto = 'shell' | 'subproyecto' | 'manual'
 
-const TIPOS_TECNICOS_INFO: Record<TipoTecnico, { titulo: string; sigla: string; ejCod: string; ejNom: string }> = {
-  departamento: { titulo: 'Departamentos', sigla: 'DEPT', ejCod: 'OP', ejNom: 'Operaciones' },
-  disciplina: { titulo: 'Disciplinas', sigla: 'DISC', ejCod: 'S', ejNom: 'Seguridad' },
-  tipo_documento: { titulo: 'Tipos de documento', sigla: 'TIPO', ejCod: 'MEM', ejNom: 'Memoria de Cálculo' },
+const TIPOS_TECNICOS_INFO: Record<
+  TipoTecnico,
+  { titulo: string; singular: string; sigla: string; ejCod: string; ejNom: string }
+> = {
+  departamento: {
+    titulo: 'Departamentos',
+    singular: 'departamento',
+    sigla: 'DEPT',
+    ejCod: 'OP',
+    ejNom: 'Operaciones',
+  },
+  disciplina: {
+    titulo: 'Disciplinas',
+    singular: 'disciplina',
+    sigla: 'DISC',
+    ejCod: 'S',
+    ejNom: 'Seguridad Industrial',
+  },
+  tipo_documento: {
+    titulo: 'Tipos de documento',
+    singular: 'tipo de documento',
+    sigla: 'TIPO',
+    ejCod: 'MEM',
+    ejNom: 'Memoria de Cálculo',
+  },
 }
 
 const TIPOS_TECNICOS_ORDEN: TipoTecnico[] = ['departamento', 'disciplina', 'tipo_documento']
 const TODOS_TIPOS_ORDEN: TipoSegmento[] = ['proyecto', 'subproyecto', 'departamento', 'disciplina', 'tipo_documento']
 const POR_PAGINA = 25
+
+function estiloEscalon(ms: number): CSSProperties {
+  return { '--d': `${ms}ms` } as CSSProperties
+}
 
 export function ConfiguracionPage({
   ruta = '',
@@ -88,15 +130,16 @@ export function ConfiguracionPage({
   const [historialReciente, setHistorialReciente] = useState<HistorialSegmentoItem[]>([])
   const [ambitos, setAmbitos] = useState<Array<{ proyecto: string; codigo: string; nombre: string; activo: boolean }>>([])
 
-  // Previews en el código vivo
+  // Previews en el escenario interactivo de zoom
   const [siglaPreview, setSiglaPreview] = useState('')
   const [proyectoSeleccionadoCodigo, setProyectoSeleccionadoCodigo] = useState('00')
   const [subproyectoPreview, setSubproyectoPreview] = useState('0')
-  const [notaAutoSegmento, setNotaAutoSegmento] = useState('')
+  const [previewTecMap, setPreviewTecMap] = useState<Partial<Record<TipoTecnico, string>>>({})
 
   // Estado Paso 2: Proyectos y Subproyectos
+  const [modoFormProy, setModoFormProy] = useState<ModoFormProyecto>('subproyecto')
+  const [eligioModoProy, setEligioModoProy] = useState(false)
   const [busquedaProy, setBusquedaProy] = useState('')
-  const [mostrarNuevoProy, setMostrarNuevoProy] = useState(false)
   const [nuevoProyCodigo, setNuevoProyCodigo] = useState('')
   const [nuevoProyNombre, setNuevoProyNombre] = useState('')
   const [nuevoProyShell, setNuevoProyShell] = useState('')
@@ -104,7 +147,6 @@ export function ConfiguracionPage({
   const [mostrarExcluidos, setMostrarExcluidos] = useState(false)
   const [sincronizando, setSincronizando] = useState(false)
 
-  const [mostrarNuevoSub, setMostrarNuevoSub] = useState(false)
   const [nuevoSubCodigo, setNuevoSubCodigo] = useState('')
   const [nuevoSubNombre, setNuevoSubNombre] = useState('')
 
@@ -113,13 +155,12 @@ export function ConfiguracionPage({
   const [busquedaTec, setBusquedaTec] = useState('')
   const [filtroEstado, setFiltroEstado] = useState<'todos' | 'activos' | 'inactivos' | 'personalizados'>('todos')
   const [pagina, setPagina] = useState(1)
-  const [mostrarFormNuevoTec, setMostrarFormNuevoTec] = useState(false)
   const [nuevoTecCodigo, setNuevoTecCodigo] = useState('')
   const [nuevoTecNombre, setNuevoTecNombre] = useState('')
   const [nuevoTecShell, setNuevoTecShell] = useState('')
   const [menuMasAbierto, setMenuMasAbierto] = useState(false)
 
-  // Edición inline compartida para cualquier segmento
+  // Edición inline compartida
   const [editandoId, setEditandoId] = useState<number | null>(null)
   const [editCodigo, setEditCodigo] = useState('')
   const [editNombre, setEditNombre] = useState('')
@@ -214,7 +255,6 @@ export function ConfiguracionPage({
     )
   }, [catalogos, busquedaProy])
 
-  // Seleccionar automáticamente un proyecto relevante si existe o viene por URL
   useEffect(() => {
     const lista = catalogos?.proyecto ?? []
     if (lista.length === 0) return
@@ -344,6 +384,12 @@ export function ConfiguracionPage({
     return proyectosShellDisponibles.filter((p) => !vinculados.has(p.codigo) && !excluidos.has(p.codigo))
   }, [proyectosShellDisponibles, catalogos, proyectosExcluidos])
 
+  useEffect(() => {
+    if (!eligioModoProy && pendientesShell.length > 0) {
+      setModoFormProy('shell')
+    }
+  }, [eligioModoProy, pendientesShell.length])
+
   const numerosProyectoLibres = useMemo(() => {
     const usados = new Set((catalogos?.proyecto ?? []).map((p) => p.codigo))
     const libres: string[] = []
@@ -463,7 +509,6 @@ export function ConfiguracionPage({
       setNuevoProyCodigo('')
       setNuevoProyNombre('')
       setNuevoProyShell('')
-      setMostrarNuevoProy(false)
       cargarCatalogos()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -489,7 +534,6 @@ export function ConfiguracionPage({
       notificar('Subproyecto agregado', `${creado.codigo} · ${creado.nombre}`, 'ok')
       setNuevoSubCodigo('')
       setNuevoSubNombre('')
-      setMostrarNuevoSub(false)
       cargarCatalogos()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -503,17 +547,18 @@ export function ConfiguracionPage({
     setError('')
     setEnviando(true)
     try {
+      const codCreado = nuevoTecCodigo.trim().toUpperCase()
       await catalogosApi.crearSegmento({
         tipo: tipoTecnico,
-        codigo: nuevoTecCodigo,
+        codigo: codCreado,
         nombre: nuevoTecNombre,
         codigo_shell: nuevoTecShell,
       })
-      notificar('Elemento agregado', `${nuevoTecCodigo} · ${nuevoTecNombre}`, 'ok')
+      setPreviewTecMap((prev) => ({ ...prev, [tipoTecnico]: codCreado }))
+      notificar('Elemento agregado', `${codCreado} · ${nuevoTecNombre}`, 'ok')
       setNuevoTecCodigo('')
       setNuevoTecNombre('')
       setNuevoTecShell('')
-      setMostrarFormNuevoTec(false)
       cargarCatalogos()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -640,51 +685,683 @@ export function ConfiguracionPage({
   const origenShell = obtenerOrigenShell()
   const infoTec = TIPOS_TECNICOS_INFO[tipoTecnico]
   const anioCorto = String(new Date().getFullYear()).slice(-2)
+  const bloqueadaSigla = Boolean(configOrg?.bloqueada_por_codigos)
+
+  const modoProyEfectivo: ModoFormProyecto =
+    modoFormProy === 'shell' && pendientesShell.length === 0 && !eligioModoProy ? 'subproyecto' : modoFormProy
+
   const siglaMostrada =
     (pasoActivo === 'sigla' ? siglaPreview.trim().toUpperCase() : '') ||
     (configOrg?.sigla ? configOrg.sigla.toUpperCase() : 'SIGLA')
-  const nnMostrado =
+
+  const nnBase =
     proyectoSeleccionado?.codigo ||
     catalogos?.proyecto.find((p) => p.activo && p.codigo !== '00')?.codigo ||
     '00'
-  const subMostrado = subproyectoPreview || '0'
-  const deptMostrado = catalogos?.departamento.find((d) => d.activo)?.codigo || 'IN'
-  const discMostrado = catalogos?.disciplina.find((d) => d.activo)?.codigo || 'C'
-  const tipoMostrado = catalogos?.tipo_documento.find((t) => t.activo)?.codigo || 'PLA'
+  const nnMostrado =
+    pasoActivo === 'proyectos' && modoProyEfectivo === 'manual' && nuevoProyCodigo.trim()
+      ? nuevoProyCodigo.trim().padStart(2, '0')
+      : nnBase
 
-  const focoCodigo =
-    pasoActivo === 'sigla'
-      ? 'sigla'
-      : pasoActivo === 'proyectos'
-        ? 'proyectos'
-        : pasoActivo === 'catalogos'
-          ? tipoTecnico
-          : null
+  const subMostrado =
+    pasoActivo === 'proyectos' && modoProyEfectivo === 'subproyecto' && nuevoSubCodigo.trim()
+      ? nuevoSubCodigo.trim().toUpperCase()
+      : subproyectoPreview || '0'
 
-  const tieneFoco = focoCodigo !== null
-
-  const claseSegmento = (id: 'sigla' | 'nn' | 's' | 'departamento' | 'disciplina' | 'tipo_documento') => {
-    if (!tieneFoco) return 'codigo-seg'
-    if (focoCodigo === id) return 'codigo-seg is-enfocado'
-    if (focoCodigo === 'proyectos' && (id === 'nn' || id === 's')) return 'codigo-seg is-enfocado'
-    return 'codigo-seg is-atenuado'
-  }
+  const deptMostrado =
+    (pasoActivo === 'catalogos' && tipoTecnico === 'departamento' && nuevoTecCodigo.trim()) ||
+    previewTecMap.departamento ||
+    catalogos?.departamento.find((d) => d.activo)?.codigo ||
+    'IN'
+  const discMostrado =
+    (pasoActivo === 'catalogos' && tipoTecnico === 'disciplina' && nuevoTecCodigo.trim()) ||
+    previewTecMap.disciplina ||
+    catalogos?.disciplina.find((d) => d.activo)?.codigo ||
+    'C'
+  const tipoMostrado =
+    (pasoActivo === 'catalogos' && tipoTecnico === 'tipo_documento' && nuevoTecCodigo.trim()) ||
+    previewTecMap.tipo_documento ||
+    catalogos?.tipo_documento.find((t) => t.activo)?.codigo ||
+    'PLA'
 
   const conteoDepto = (catalogos?.departamento ?? []).filter((d) => d.activo).length
   const conteoDisc = (catalogos?.disciplina ?? []).filter((d) => d.activo).length
   const conteoTipo = (catalogos?.tipo_documento ?? []).filter((t) => t.activo).length
   const conteoProyectosReales = (catalogos?.proyecto ?? []).filter((p) => p.activo && p.codigo !== '00').length
 
-  const tituloPasoActual =
+  const activoVisorId =
     pasoActivo === 'sigla'
-      ? 'Paso 1 · Sigla de la organización y notificaciones'
+      ? 'sigla'
       : pasoActivo === 'proyectos'
-        ? 'Paso 2 · Proyectos del Shell y sus subproyectos'
+        ? 'nn'
         : pasoActivo === 'catalogos'
-          ? `Paso 3 · Catálogos técnicos (${infoTec.titulo})`
-          : pasoActivo === 'acceso'
-            ? 'Paso 4 · Acceso y Shell'
-            : null
+          ? tipoTecnico
+          : null
+
+  const segmentosVisor: SegmentoVisor[] = [
+    {
+      id: 'sigla',
+      valor: siglaMostrada,
+      etiqueta: 'Sigla',
+      tituloZoom: 'Prefijo fijo de la organización',
+      descripcionZoom: bloqueadaSigla
+        ? 'Bloqueada e inmutable porque ya existen códigos emitidos.'
+        : 'Identifica a tu empresa al inicio de cada código emitido.',
+      insigniaZoom: (
+        <Etiqueta tono={configOrg?.configurada ? 'ok' : 'warn'} punto>
+          {configOrg?.configurada ? 'Paso 1 · Configurada' : 'Paso 1 · Pendiente'}
+        </Etiqueta>
+      ),
+    },
+    {
+      id: 'aa',
+      valor: anioCorto,
+      etiqueta: 'Año',
+      esAuto: true,
+      notaAuto: 'El año (AA) se calcula automáticamente según la fecha del documento.',
+    },
+    {
+      id: 'nn',
+      valor: nnMostrado,
+      etiqueta: 'Proyecto',
+      grupo: 'proyectos',
+      tituloZoom: proyectoSeleccionado
+        ? `${proyectoSeleccionado.codigo} · ${proyectoSeleccionado.nombre}`
+        : 'Proyectos y subproyectos',
+      descripcionZoom: 'Asigna el número NN a cada proyecto del Shell y administra sus frentes (S).',
+      insigniaZoom: (
+        <Etiqueta tono={pendientesShell.length > 0 ? 'warn' : 'ok'} punto>
+          {pendientesShell.length > 0
+            ? `Paso 2 · ${pendientesShell.length} pendiente(s) del Shell`
+            : `Paso 2 · ${conteoProyectosReales} proyecto(s)`}
+        </Etiqueta>
+      ),
+    },
+    {
+      id: 's',
+      valor: subMostrado,
+      etiqueta: 'Subproy.',
+      grupo: 'proyectos',
+    },
+    {
+      id: 'departamento',
+      valor: deptMostrado,
+      etiqueta: 'Depto.',
+      tituloZoom: 'Departamentos emisores',
+      descripcionZoom: 'Área u oficina responsable que origina el documento o plano.',
+      insigniaZoom: (
+        <Etiqueta tono={conteoDepto > 0 ? 'ok' : 'warn'} punto>
+          {`Paso 3 · ${conteoDepto} departamentos`}
+        </Etiqueta>
+      ),
+    },
+    {
+      id: 'disciplina',
+      valor: discMostrado,
+      etiqueta: 'Disciplina',
+      tituloZoom: 'Disciplinas técnicas',
+      descripcionZoom: 'Especialidad de ingeniería o gestión vinculable con Cereipo Shell.',
+      insigniaZoom: (
+        <Etiqueta tono={conteoDisc > 0 ? 'ok' : 'warn'} punto>
+          {`Paso 3 · ${conteoDisc} disciplinas`}
+        </Etiqueta>
+      ),
+    },
+    {
+      id: 'tipo_documento',
+      valor: tipoMostrado,
+      etiqueta: 'Tipo',
+      tituloZoom: 'Tipos de documento',
+      descripcionZoom: 'Clase de entregable (ej. Plano, Memoria, Especificación, Informe).',
+      insigniaZoom: (
+        <Etiqueta tono={conteoTipo > 0 ? 'ok' : 'warn'} punto>
+          {`Paso 3 · ${conteoTipo} tipos activos`}
+        </Etiqueta>
+      ),
+    },
+    {
+      id: 'ccc',
+      valor: '001',
+      etiqueta: 'Consec.',
+      esAuto: true,
+      notaAuto: 'El consecutivo (CCC) lo asigna atómicamente el motor sin repetir ni reutilizar anulados.',
+    },
+  ]
+
+  function seleccionarDesdeVisor(id: string | null) {
+    setEditandoId(null)
+    setMenuMasAbierto(false)
+    if (id === null) {
+      setPasoActivo(null)
+      return
+    }
+    if (id === 'sigla') {
+      setPasoActivo('sigla')
+      return
+    }
+    if (id === 'nn' || id === 's') {
+      setPasoActivo('proyectos')
+      return
+    }
+    if (id === 'departamento' || id === 'disciplina' || id === 'tipo_documento') {
+      setTipoTecnico(id)
+      setPagina(1)
+      setBusquedaTec('')
+      setNuevoTecCodigo('')
+      setNuevoTecNombre('')
+      setNuevoTecShell('')
+      setPasoActivo('catalogos')
+    }
+  }
+
+  const panelDerechoVisor =
+    pasoActivo === 'sigla' ? (
+      <ConfiguracionSiglaCard
+        embebida
+        alAbrirAyuda={alAbrirAyuda}
+        alSembrarCatalogos={() => cargarCatalogos()}
+        alCambiarSigla={setSiglaPreview}
+        alContinuar={() => setPasoActivo('proyectos')}
+        alCerrar={() => setPasoActivo(null)}
+      />
+    ) : pasoActivo === 'proyectos' ? (
+      <TarjetaFormulario
+        embebida
+        icono={<FolderKanban size={18} />}
+        titulo="Proyectos (NN) y Subproyectos (S)"
+        subtitulo="Vincula proyectos desde el Shell o crea frentes viendo el código actualizarse en vivo."
+        estado={
+          <Boton
+            variante="ghost"
+            tamano="sm"
+            cargando={sincronizando}
+            disabled={sincronizando || enviando}
+            onClick={sincronizarDelShell}
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            Sincronizar Shell
+          </Boton>
+        }
+      >
+        <div className="form-col-compacta">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <div className="segmented-mod" role="tablist" aria-label="Modo de alta de proyecto">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={modoProyEfectivo === 'shell'}
+                className={`segmented-mod-btn ${modoProyEfectivo === 'shell' ? 'is-activo' : ''}`}
+                onClick={() => {
+                  setEligioModoProy(true)
+                  setModoFormProy('shell')
+                }}
+              >
+                Del Shell
+                {pendientesShell.length > 0 && <span className="segmented-mod-badge">{pendientesShell.length}</span>}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={modoProyEfectivo === 'subproyecto'}
+                className={`segmented-mod-btn ${modoProyEfectivo === 'subproyecto' ? 'is-activo' : ''}`}
+                onClick={() => {
+                  setEligioModoProy(true)
+                  setModoFormProy('subproyecto')
+                }}
+              >
+                Nuevo subproyecto ({nnBase})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={modoProyEfectivo === 'manual'}
+                className={`segmented-mod-btn ${modoProyEfectivo === 'manual' ? 'is-activo' : ''}`}
+                onClick={() => {
+                  setEligioModoProy(true)
+                  setModoFormProy('manual')
+                }}
+              >
+                Proyecto manual
+              </button>
+            </div>
+
+            {totalCatalogo === 0 && (
+              <Boton variante="secondary" tamano="sm" cargando={enviando} onClick={sembrarPlantilla}>
+                <Database size={14} aria-hidden="true" />
+                Plantilla base
+              </Boton>
+            )}
+          </div>
+
+          {modoProyEfectivo === 'shell' && (
+            <>
+              {pendientesShell.length > 0 ? (
+                <>
+                  <div className="pendientes-shell-lista">
+                    {pendientesShell.map((p) => {
+                      const esDestacado = proyectoUrl === p.codigo
+                      const nnElegido = seleccionNNPorShell[p.codigo] ?? ''
+                      return (
+                        <div
+                          key={p.codigo}
+                          className={`pendiente-shell-item ${esDestacado ? 'is-destacado' : ''}`}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <span className="codigo-texto">{p.codigo}</span>
+                            <span className="texto-truncado" style={{ fontWeight: 600, fontSize: 13.5 }}>
+                              {p.nombre}
+                            </span>
+                            {esDestacado && <Etiqueta tono="info">Solicitado</Etiqueta>}
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <select
+                              className="pendiente-shell-select"
+                              aria-label={`Número para ${p.nombre}`}
+                              value={nnElegido}
+                              onChange={(e) =>
+                                setSeleccionNNPorShell((prev) => ({ ...prev, [p.codigo]: e.target.value }))
+                              }
+                            >
+                              <option value="">Auto ({numerosProyectoLibres[0] ?? '—'})</option>
+                              {numerosProyectoLibres.map((n) => (
+                                <option key={n} value={n}>
+                                  NN {n}
+                                </option>
+                              ))}
+                            </select>
+                            <Boton
+                              variante="primary"
+                              tamano="sm"
+                              disabled={enviando}
+                              onClick={() => asignarProyectoPendiente(p)}
+                            >
+                              Asignar
+                            </Boton>
+                            <Boton
+                              variante="ghost"
+                              tamano="sm"
+                              disabled={enviando}
+                              onClick={() => alternarExclusionShell(p.codigo, p.nombre, true)}
+                            >
+                              Sin código
+                            </Boton>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  <div className="form-acciones-pastel">
+                    <Boton variante="primary" tamano="sm" disabled={enviando} onClick={asignarTodosPendientes}>
+                      <CheckCircle2 size={14} aria-hidden="true" />
+                      Asignar todos automáticamente
+                    </Boton>
+                    <Boton
+                      variante="ghost"
+                      tamano="sm"
+                      onClick={() => {
+                        setTipoTecnico('departamento')
+                        setPasoActivo('catalogos')
+                      }}
+                    >
+                      Pasar a Catálogos técnicos
+                      <ArrowRight className="btn-flecha" size={14} aria-hidden="true" />
+                    </Boton>
+                  </div>
+                </>
+              ) : (
+                <div className="form-col-compacta">
+                  <Aviso tono="success">
+                    Todos los proyectos activos de Cereipo Shell ya tienen número NN asignado o están marcados sin
+                    codificación.
+                  </Aviso>
+                  <div className="form-acciones-pastel">
+                    <Boton
+                      variante="secondary"
+                      tamano="sm"
+                      onClick={() => {
+                        setEligioModoProy(true)
+                        setModoFormProy('subproyecto')
+                      }}
+                    >
+                      <Plus size={14} aria-hidden="true" />
+                      Agregar subproyecto a {nnBase}
+                    </Boton>
+                    <Boton
+                      variante="ghost"
+                      tamano="sm"
+                      onClick={() => {
+                        setTipoTecnico('departamento')
+                        setPasoActivo('catalogos')
+                      }}
+                    >
+                      Pasar a Catálogos técnicos
+                      <ArrowRight className="btn-flecha" size={14} aria-hidden="true" />
+                    </Boton>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {modoProyEfectivo === 'subproyecto' && (
+            <form onSubmit={agregarSubproyectoAlProyecto} className="form-col-compacta">
+              <div className="rejilla-campos-compacta">
+                <CampoEnriquecido
+                  type="text"
+                  etiqueta="Código / Letra (S)"
+                  pista={proyectoSeleccionado?.codigo === '00' ? 'Global' : `Para NN ${nnBase}`}
+                  icono={<Hash size={15} />}
+                  contadorMax={2}
+                  monoespaciado
+                  placeholder="Ej. A, B, 1"
+                  maxLength={2}
+                  value={nuevoSubCodigo}
+                  onChange={(e) =>
+                    setNuevoSubCodigo(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 2))
+                  }
+                  disabled={!proyectoSeleccionado}
+                  required
+                />
+                <CampoEnriquecido
+                  type="text"
+                  etiqueta="Nombre del frente o subproyecto"
+                  icono={<GitBranch size={15} />}
+                  placeholder="Ej. Planta Norte, Fase II"
+                  value={nuevoSubNombre}
+                  onChange={(e) => setNuevoSubNombre(e.target.value)}
+                  disabled={!proyectoSeleccionado}
+                  required
+                />
+              </div>
+
+              <div className="form-acciones-pastel">
+                <Boton
+                  type="submit"
+                  variante="primary"
+                  tamano="sm"
+                  cargando={enviando}
+                  disabled={enviando || !proyectoSeleccionado}
+                >
+                  <Plus size={14} aria-hidden="true" />
+                  Guardar subproyecto en {proyectoSeleccionado?.codigo ?? nnBase}
+                </Boton>
+                <Boton
+                  type="button"
+                  variante="ghost"
+                  tamano="sm"
+                  onClick={() => {
+                    setTipoTecnico('departamento')
+                    setPasoActivo('catalogos')
+                  }}
+                >
+                  Pasar a Catálogos técnicos
+                  <ArrowRight className="btn-flecha" size={14} aria-hidden="true" />
+                </Boton>
+              </div>
+            </form>
+          )}
+
+          {modoProyEfectivo === 'manual' && (
+            <form onSubmit={agregarProyectoManual} className="form-col-compacta">
+              <div className="rejilla-campos-compacta">
+                <CampoEnriquecido
+                  type="text"
+                  etiqueta="Número NN"
+                  pista={numerosProyectoLibres[0] ? `Sugerido: ${numerosProyectoLibres[0]}` : '2 dígitos'}
+                  icono={<Hash size={15} />}
+                  contadorMax={2}
+                  monoespaciado
+                  placeholder="Ej. 01"
+                  maxLength={2}
+                  value={nuevoProyCodigo}
+                  onChange={(e) => setNuevoProyCodigo(e.target.value.replace(/\D/g, '').slice(0, 2))}
+                  required
+                />
+                <CampoEnriquecido
+                  type="text"
+                  etiqueta="Nombre del proyecto"
+                  icono={<FolderKanban size={15} />}
+                  placeholder="Ej. Ampliación Subestación"
+                  value={nuevoProyNombre}
+                  onChange={(e) => setNuevoProyNombre(e.target.value)}
+                  required
+                />
+              </div>
+
+              {proyectosShellDisponibles.length > 0 && (
+                <label className="field-select-rich">
+                  <span className="field-rich-top">
+                    <span className="field-rich-label">Vincular con proyecto de Cereipo Shell</span>
+                    <span className="field-rich-pista">Opcional</span>
+                  </span>
+                  <select value={nuevoProyShell} onChange={(e) => setNuevoProyShell(e.target.value)}>
+                    <option value="">Sin vincular</option>
+                    {proyectosShellDisponibles.map((o) => (
+                      <option key={o.codigo} value={o.codigo}>
+                        {o.codigo} · {o.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <div className="form-acciones-pastel">
+                <Boton type="submit" variante="primary" tamano="sm" cargando={enviando} disabled={enviando}>
+                  <Plus size={14} aria-hidden="true" />
+                  Crear proyecto
+                </Boton>
+                <Boton
+                  type="button"
+                  variante="ghost"
+                  tamano="sm"
+                  onClick={() => {
+                    setTipoTecnico('departamento')
+                    setPasoActivo('catalogos')
+                  }}
+                >
+                  Pasar a Catálogos técnicos
+                  <ArrowRight className="btn-flecha" size={14} aria-hidden="true" />
+                </Boton>
+              </div>
+            </form>
+          )}
+        </div>
+      </TarjetaFormulario>
+    ) : pasoActivo === 'catalogos' ? (
+      <TarjetaFormulario
+        embebida
+        icono={<Layers size={18} />}
+        titulo={`Catálogo · ${infoTec.titulo}`}
+        subtitulo="Alterna entre segmentos técnicos o registra un nuevo código en tiempo real."
+        estado={
+          <div className="fila-botones" style={{ position: 'relative' }}>
+            {ultimoReversible && (
+              <Boton variante="ghost" tamano="sm" disabled={enviando} onClick={() => void deshacerUltimo()}>
+                <RotateCcw size={14} aria-hidden="true" />
+                Deshacer
+              </Boton>
+            )}
+            <Boton
+              variante="ghost"
+              tamano="sm"
+              aria-label="Más opciones del catálogo"
+              aria-expanded={menuMasAbierto}
+              onClick={() => setMenuMasAbierto((v) => !v)}
+            >
+              <MoreHorizontal size={16} aria-hidden="true" />
+            </Boton>
+            {menuMasAbierto && (
+              <div className="config-menu-mas" role="menu">
+                <button
+                  type="button"
+                  className="config-menu-item"
+                  onClick={() => {
+                    setMenuMasAbierto(false)
+                    setModalHistorial(true)
+                  }}
+                >
+                  <History size={14} aria-hidden="true" />
+                  Ver historial de cambios
+                </button>
+                {totalCatalogo === 0 ? (
+                  <button
+                    type="button"
+                    className="config-menu-item"
+                    disabled={enviando}
+                    onClick={() => {
+                      setMenuMasAbierto(false)
+                      void sembrarPlantilla()
+                    }}
+                  >
+                    <Database size={14} aria-hidden="true" />
+                    Cargar plantilla original
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="config-menu-item"
+                      disabled={enviando}
+                      onClick={() => {
+                        setMenuMasAbierto(false)
+                        void ejecutarLoteTecnico('activar_todos')
+                      }}
+                    >
+                      <Check size={14} aria-hidden="true" />
+                      Activar todos en {infoTec.titulo}
+                    </button>
+                    <button
+                      type="button"
+                      className="config-menu-item"
+                      disabled={enviando}
+                      onClick={() => {
+                        setMenuMasAbierto(false)
+                        setModalReset(true)
+                      }}
+                    >
+                      <RefreshCw size={14} aria-hidden="true" />
+                      Restaurar plantilla original
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        }
+      >
+        <div className="form-col-compacta">
+          <div className="segmented-mod" role="tablist" aria-label="Segmentos técnicos">
+            {TIPOS_TECNICOS_ORDEN.map((t) => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={tipoTecnico === t}
+                className={`segmented-mod-btn ${tipoTecnico === t ? 'is-activo' : ''}`}
+                onClick={() => {
+                  setTipoTecnico(t)
+                  setPagina(1)
+                  setEditandoId(null)
+                  setBusquedaTec('')
+                  setNuevoTecCodigo('')
+                  setNuevoTecNombre('')
+                  setNuevoTecShell('')
+                  setMenuMasAbierto(false)
+                }}
+              >
+                {TIPOS_TECNICOS_INFO[t].titulo}
+                <span className="segmented-mod-badge">
+                  {(catalogos?.[t] ?? []).filter((s) => s.activo).length}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={agregarSegmentoTecnico} className="form-col-compacta">
+            <div className="rejilla-campos-compacta">
+              <CampoEnriquecido
+                type="text"
+                etiqueta={`Código (${infoTec.sigla})`}
+                pista="Mayúsculas"
+                icono={<Hash size={15} />}
+                contadorMax={10}
+                monoespaciado
+                placeholder={`Ej. ${infoTec.ejCod}`}
+                value={nuevoTecCodigo}
+                onChange={(e) =>
+                  setNuevoTecCodigo(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))
+                }
+                required
+              />
+              <CampoEnriquecido
+                type="text"
+                etiqueta={`Nombre de ${infoTec.singular}`}
+                icono={<Tag size={15} />}
+                placeholder={`Ej. ${infoTec.ejNom}`}
+                value={nuevoTecNombre}
+                onChange={(e) => setNuevoTecNombre(e.target.value)}
+                required
+              />
+            </div>
+
+            {tipoTecnico === 'disciplina' && (
+              <label className="field-select-rich">
+                <span className="field-rich-top">
+                  <span className="field-rich-label">Disciplina equivalente en Cereipo Shell</span>
+                  <span className="field-rich-pista">Opcional</span>
+                </span>
+                {disciplinasShellDisponibles.length > 0 ? (
+                  <select value={nuevoTecShell} onChange={(e) => setNuevoTecShell(e.target.value)}>
+                    <option value="">Sin vincular</option>
+                    {disciplinasShellDisponibles.map((o) => (
+                      <option key={o.codigo} value={o.codigo}>
+                        {o.codigo} · {o.nombre}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    className="input-inline"
+                    placeholder="Código Shell (ej. CIV)"
+                    value={nuevoTecShell}
+                    onChange={(e) => setNuevoTecShell(e.target.value.toUpperCase())}
+                  />
+                )}
+              </label>
+            )}
+
+            <div className="form-acciones-pastel">
+              <div className="fila-botones">
+                <Boton type="submit" variante="primary" tamano="sm" cargando={enviando} disabled={enviando}>
+                  <Plus size={14} aria-hidden="true" />
+                  Agregar a {infoTec.titulo}
+                </Boton>
+                {totalCatalogo === 0 && (
+                  <Boton
+                    type="button"
+                    variante="secondary"
+                    tamano="sm"
+                    cargando={enviando}
+                    onClick={sembrarPlantilla}
+                  >
+                    <Database size={14} aria-hidden="true" />
+                    Cargar plantilla estándar
+                  </Boton>
+                )}
+              </div>
+
+              <Boton type="button" variante="ghost" tamano="sm" onClick={() => setModalHistorial(true)}>
+                <History size={14} aria-hidden="true" />
+                Historial
+              </Boton>
+            </div>
+          </form>
+        </div>
+      </TarjetaFormulario>
+    ) : null
 
   return (
     <section className="pagina-clean">
@@ -692,7 +1369,7 @@ export function ConfiguracionPage({
         <div>
           <h1>Configuración de Códigos</h1>
           <p className="tenue">
-            Haz clic en cualquier segmento del código o sigue los pasos en orden para dejar lista tu empresa.
+            Selecciona cualquier segmento del código para acercarte y configurarlo con vista previa en vivo.
           </p>
         </div>
 
@@ -708,7 +1385,7 @@ export function ConfiguracionPage({
               variante={pasoActivo === 'acceso' ? 'primary' : 'secondary'}
               tamano="sm"
               onClick={() => {
-                setNotaAutoSegmento('')
+                setEditandoId(null)
                 setPasoActivo((prev) => (prev === 'acceso' ? null : 'acceso'))
               }}
             >
@@ -719,350 +1396,164 @@ export function ConfiguracionPage({
         </div>
       </header>
 
-      {/* Visor interactivo del código con zoom por segmento */}
-      {puedeCatalogos && (
-        <div className="surface-clean codigo-visor-card">
-          <div className="codigo-visor-top">
-            <div className="codigo-visor-pista">
-              {tituloPasoActual ? (
-                <>
-                  Configurando: <strong>{tituloPasoActual}</strong>
-                </>
-              ) : (
-                'Vista completa del código · Selecciona un segmento para acercarte y configurarlo.'
-              )}
-            </div>
-            {pasoActivo !== null && (
-              <Boton
-                variante="ghost"
-                tamano="sm"
-                onClick={() => {
-                  setNotaAutoSegmento('')
-                  setEditandoId(null)
-                  setPasoActivo(null)
-                }}
-              >
-                <ArrowLeft size={14} aria-hidden="true" />
-                Ver código completo
-              </Boton>
-            )}
-          </div>
-
-          <div className={`codigo-visor ${tieneFoco ? 'tiene-foco' : ''}`} role="group" aria-label="Estructura del código">
-            <button
-              type="button"
-              className={claseSegmento('sigla')}
-              onClick={() => {
-                setNotaAutoSegmento('')
-                setPasoActivo('sigla')
-              }}
-            >
-              <span className="codigo-seg-valor">{siglaMostrada}</span>
-              <span className="codigo-seg-lbl">Sigla</span>
-            </button>
-            <span className="codigo-seg-sep">-</span>
-            <button
-              type="button"
-              className={`codigo-seg es-auto ${tieneFoco ? 'is-atenuado' : ''}`}
-              onClick={() => setNotaAutoSegmento('El año (AA) se calcula automáticamente según el año del documento.')}
-            >
-              <span className="codigo-seg-valor">{anioCorto}</span>
-              <span className="codigo-seg-lbl">Año</span>
-            </button>
-            <span className="codigo-seg-sep">-</span>
-            <button
-              type="button"
-              className={claseSegmento('nn')}
-              onClick={() => {
-                setNotaAutoSegmento('')
-                setPasoActivo('proyectos')
-              }}
-            >
-              <span className="codigo-seg-valor">{nnMostrado}</span>
-              <span className="codigo-seg-lbl">Proyecto</span>
-            </button>
-            <span className="codigo-seg-sep">-</span>
-            <button
-              type="button"
-              className={claseSegmento('s')}
-              onClick={() => {
-                setNotaAutoSegmento('')
-                setPasoActivo('proyectos')
-              }}
-            >
-              <span className="codigo-seg-valor">{subMostrado}</span>
-              <span className="codigo-seg-lbl">Subproy.</span>
-            </button>
-            <span className="codigo-seg-sep">-</span>
-            <button
-              type="button"
-              className={claseSegmento('departamento')}
-              onClick={() => {
-                setNotaAutoSegmento('')
-                setTipoTecnico('departamento')
-                setPagina(1)
-                setPasoActivo('catalogos')
-              }}
-            >
-              <span className="codigo-seg-valor">{deptMostrado}</span>
-              <span className="codigo-seg-lbl">Depto.</span>
-            </button>
-            <span className="codigo-seg-sep">-</span>
-            <button
-              type="button"
-              className={claseSegmento('disciplina')}
-              onClick={() => {
-                setNotaAutoSegmento('')
-                setTipoTecnico('disciplina')
-                setPagina(1)
-                setPasoActivo('catalogos')
-              }}
-            >
-              <span className="codigo-seg-valor">{discMostrado}</span>
-              <span className="codigo-seg-lbl">Disciplina</span>
-            </button>
-            <span className="codigo-seg-sep">-</span>
-            <button
-              type="button"
-              className={claseSegmento('tipo_documento')}
-              onClick={() => {
-                setNotaAutoSegmento('')
-                setTipoTecnico('tipo_documento')
-                setPagina(1)
-                setPasoActivo('catalogos')
-              }}
-            >
-              <span className="codigo-seg-valor">{tipoMostrado}</span>
-              <span className="codigo-seg-lbl">Tipo</span>
-            </button>
-            <span className="codigo-seg-sep">-</span>
-            <button
-              type="button"
-              className={`codigo-seg es-auto ${tieneFoco ? 'is-atenuado' : ''}`}
-              onClick={() =>
-                setNotaAutoSegmento('El consecutivo (CCC) lo asigna automáticamente el motor atómico sin repetir números.')
-              }
-            >
-              <span className="codigo-seg-valor">001</span>
-              <span className="codigo-seg-lbl">Auto</span>
-            </button>
-          </div>
-
-          {notaAutoSegmento && <Aviso tono="info">{notaAutoSegmento}</Aviso>}
-        </div>
-      )}
-
       {error && <Aviso tono="error">{error}</Aviso>}
 
-      {/* Vista panorámica: 4 pasos guiados */}
-      {pasoActivo === null && puedeCatalogos && (
-        <div className="config-pasos-grid">
-          <button type="button" className="config-paso-card" onClick={() => setPasoActivo('sigla')}>
-            <div className="config-paso-head">
-              <span className="config-paso-num">Paso 1</span>
-              {configOrg?.configurada ? (
-                <Etiqueta tono="ok" punto>
-                  Lista ({configOrg.sigla})
-                </Etiqueta>
-              ) : (
-                <Etiqueta tono="warn" punto>
-                  Pendiente
-                </Etiqueta>
-              )}
-            </div>
-            <h2 className="config-paso-titulo">Sigla y notificaciones</h2>
-            <p className="config-paso-desc">
-              Define el prefijo único de tu empresa, el correo de avisos y carga el catálogo inicial.
-            </p>
-          </button>
-
-          <button type="button" className="config-paso-card" onClick={() => setPasoActivo('proyectos')}>
-            <div className="config-paso-head">
-              <span className="config-paso-num">Paso 2</span>
-              {pendientesShell.length > 0 ? (
-                <Etiqueta tono="warn" punto>
-                  {pendientesShell.length} pendiente(s) del Shell
-                </Etiqueta>
-              ) : (
-                <Etiqueta tono="ok" punto>
-                  {conteoProyectosReales} proyecto(s)
-                </Etiqueta>
-              )}
-            </div>
-            <h2 className="config-paso-titulo">Proyectos y subproyectos</h2>
-            <p className="config-paso-desc">
-              Asigna números (NN) a los proyectos del Shell y administra los subproyectos propios de cada uno.
-            </p>
-          </button>
-
-          <button type="button" className="config-paso-card" onClick={() => setPasoActivo('catalogos')}>
-            <div className="config-paso-head">
-              <span className="config-paso-num">Paso 3</span>
-              <Etiqueta tono={conteoDepto + conteoDisc + conteoTipo > 0 ? 'ok' : 'warn'} punto>
-                {conteoDepto + conteoDisc + conteoTipo} activos
-              </Etiqueta>
-            </div>
-            <h2 className="config-paso-titulo">Catálogos técnicos base</h2>
-            <p className="config-paso-desc">
-              Departamentos ({conteoDepto}), Disciplinas ({conteoDisc}) y Tipos de documento ({conteoTipo}).
-            </p>
-          </button>
-
-          {puedeAcceso && (
-            <button type="button" className="config-paso-card" onClick={() => setPasoActivo('acceso')}>
-              <div className="config-paso-head">
-                <span className="config-paso-num">Paso 4</span>
-                <Etiqueta tono="muted">Opcional</Etiqueta>
-              </div>
-              <h2 className="config-paso-titulo">Acceso y Shell</h2>
-              <p className="config-paso-desc">
-                Consulta roles, permisos y ámbitos configurados en Cereipo Shell.
-              </p>
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Paso 1: Sigla y notificaciones */}
-      {pasoActivo === 'sigla' && puedeCatalogos && (
-        <ConfiguracionSiglaCard
-          alAbrirAyuda={alAbrirAyuda}
-          alSembrarCatalogos={() => cargarCatalogos()}
-          alCambiarSigla={setSiglaPreview}
-          alContinuar={() => setPasoActivo('proyectos')}
-          alCerrar={() => setPasoActivo(null)}
+      {/* Escenario interactivo de zoom de 8 segmentos + formulario compacto a la derecha */}
+      {puedeCatalogos && (
+        <VisorZoomSegmentos
+          segmentos={segmentosVisor}
+          activoId={activoVisorId}
+          alSeleccionar={seleccionarDesdeVisor}
+          kicker="Código vivo de tu organización · Haz clic en un segmento para hacer zoom"
+          panelDerecho={panelDerechoVisor}
         />
       )}
 
-      {/* Paso 2: Proyectos del Shell y Subproyectos por proyecto */}
-      {pasoActivo === 'proyectos' && puedeCatalogos && (
-        <div className="surface-clean">
-          <div className="config-cat-top">
+      {/* Vista panorámica: 4 tarjetas guía con entrada escalonada */}
+      {pasoActivo === null && puedeCatalogos && (
+        <div className="config-pasos-grid">
+          <button
+            type="button"
+            className="config-paso-card rev"
+            style={estiloEscalon(0)}
+            onClick={() => setPasoActivo('sigla')}
+          >
             <div>
-              <h2 className="panel-titulo">Proyectos (NN) y sus Subproyectos (S)</h2>
-              <p className="tenue" style={{ margin: '2px 0 0', fontSize: 13 }}>
-                Asigna un número NN a los proyectos del Shell y selecciona uno para gestionar sus subproyectos.
+              <div className="config-paso-head" style={{ marginBottom: 12 }}>
+                <span className="config-paso-kicker">
+                  <span className="icon-badge-mod" style={{ width: 30, height: 30 }}>
+                    <Sparkles size={15} aria-hidden="true" />
+                  </span>
+                  <span className="config-paso-num">Paso 1</span>
+                </span>
+                {configOrg?.configurada ? (
+                  <Etiqueta tono="ok" punto>
+                    Lista ({configOrg.sigla})
+                  </Etiqueta>
+                ) : (
+                  <Etiqueta tono="warn" punto>
+                    Pendiente
+                  </Etiqueta>
+                )}
+              </div>
+              <h2 className="config-paso-titulo">Sigla y notificaciones</h2>
+              <p className="config-paso-desc">
+                Prefijo fijo de la organización, avisos automáticos por correo y carga inicial de catálogos.
               </p>
             </div>
-            <div className="fila-botones">
-              <Boton
-                variante="secondary"
-                tamano="sm"
-                cargando={sincronizando}
-                disabled={sincronizando || enviando}
-                onClick={sincronizarDelShell}
-              >
-                <RefreshCw size={14} aria-hidden="true" />
-                Sincronizar del Shell
-              </Boton>
-              {totalCatalogo === 0 && (
-                <Boton variante="secondary" tamano="sm" cargando={enviando} onClick={sembrarPlantilla}>
-                  <Database size={14} aria-hidden="true" />
-                  Cargar plantilla base
-                </Boton>
-              )}
-              <Boton variante="ghost" tamano="sm" onClick={() => setPasoActivo('catalogos')}>
-                Ir a Catálogos base →
-              </Boton>
-            </div>
-          </div>
+            <span className="config-paso-cta">
+              Acercar segmento Sigla
+              <ArrowRight size={14} aria-hidden="true" />
+            </span>
+          </button>
 
-          {pendientesShell.length > 0 && (
-            <div
-              style={{
-                padding: '14px 18px',
-                borderTop: '1px solid var(--line)',
-                background: 'var(--bg-soft)',
-                display: 'grid',
-                gap: 10,
-              }}
+          <button
+            type="button"
+            className="config-paso-card rev"
+            style={estiloEscalon(45)}
+            onClick={() => setPasoActivo('proyectos')}
+          >
+            <div>
+              <div className="config-paso-head" style={{ marginBottom: 12 }}>
+                <span className="config-paso-kicker">
+                  <span className="icon-badge-mod" style={{ width: 30, height: 30 }}>
+                    <FolderKanban size={15} aria-hidden="true" />
+                  </span>
+                  <span className="config-paso-num">Paso 2</span>
+                </span>
+                {pendientesShell.length > 0 ? (
+                  <Etiqueta tono="warn" punto>
+                    {pendientesShell.length} pendiente(s)
+                  </Etiqueta>
+                ) : (
+                  <Etiqueta tono="ok" punto>
+                    {conteoProyectosReales} proyecto(s)
+                  </Etiqueta>
+                )}
+              </div>
+              <h2 className="config-paso-titulo">Proyectos y subproyectos</h2>
+              <p className="config-paso-desc">
+                Asigna números (NN) a los proyectos de Cereipo Shell y define los frentes (S) propios de cada uno.
+              </p>
+            </div>
+            <span className="config-paso-cta">
+              Acercar Proyecto y Subproy.
+              <ArrowRight size={14} aria-hidden="true" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="config-paso-card rev"
+            style={estiloEscalon(90)}
+            onClick={() => setPasoActivo('catalogos')}
+          >
+            <div>
+              <div className="config-paso-head" style={{ marginBottom: 12 }}>
+                <span className="config-paso-kicker">
+                  <span className="icon-badge-mod" style={{ width: 30, height: 30 }}>
+                    <Layers size={15} aria-hidden="true" />
+                  </span>
+                  <span className="config-paso-num">Paso 3</span>
+                </span>
+                <Etiqueta tono={conteoDepto + conteoDisc + conteoTipo > 0 ? 'ok' : 'warn'} punto>
+                  {conteoDepto + conteoDisc + conteoTipo} activos
+                </Etiqueta>
+              </div>
+              <h2 className="config-paso-titulo">Catálogos técnicos base</h2>
+              <p className="config-paso-desc">
+                Departamentos ({conteoDepto}), Disciplinas ({conteoDisc}) y Tipos de documento ({conteoTipo}).
+              </p>
+            </div>
+            <span className="config-paso-cta">
+              Acercar catálogos técnicos
+              <ArrowRight size={14} aria-hidden="true" />
+            </span>
+          </button>
+
+          {puedeAcceso && (
+            <button
+              type="button"
+              className="config-paso-card rev"
+              style={estiloEscalon(135)}
+              onClick={() => setPasoActivo('acceso')}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                <div>
-                  <strong style={{ fontSize: 13.5 }}>
-                    Proyectos del Shell sin asignar ({pendientesShell.length})
-                  </strong>
-                  <p className="tenue" style={{ margin: '2px 0 0', fontSize: 12.5 }}>
-                    Asígnales el siguiente NN libre, elige uno manualmente o márcalos como sin codificación.
-                  </p>
+              <div>
+                <div className="config-paso-head" style={{ marginBottom: 12 }}>
+                  <span className="config-paso-kicker">
+                    <span className="icon-badge-mod" style={{ width: 30, height: 30 }}>
+                      <Shield size={15} aria-hidden="true" />
+                    </span>
+                    <span className="config-paso-num">Paso 4</span>
+                  </span>
+                  <Etiqueta tono="muted">Gobernanza</Etiqueta>
                 </div>
-                <Boton variante="primary" tamano="sm" disabled={enviando} onClick={asignarTodosPendientes}>
-                  <CheckCircle2 size={14} aria-hidden="true" />
-                  Asignar todos automáticamente
-                </Boton>
+                <h2 className="config-paso-titulo">Acceso y Shell</h2>
+                <p className="config-paso-desc">
+                  Consulta roles, permisos federados y ámbitos de la organización en Cereipo Shell.
+                </p>
               </div>
-
-              <div style={{ display: 'grid', gap: 8 }}>
-                {pendientesShell.map((p) => {
-                  const esDestacado = proyectoUrl === p.codigo
-                  const nnElegido = seleccionNNPorShell[p.codigo] ?? ''
-                  return (
-                    <div
-                      key={p.codigo}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                        flexWrap: 'wrap',
-                        padding: '8px 12px',
-                        borderRadius: 'var(--r-sm)',
-                        border: esDestacado ? '1.5px solid var(--accent-600)' : '1px solid var(--line)',
-                        background: 'var(--surface)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span className="codigo-texto">{p.codigo}</span>
-                        <span style={{ fontWeight: 500 }}>{p.nombre}</span>
-                        {esDestacado && <span className="sub-etiqueta">Solicitado</span>}
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <select
-                          aria-label={`Número para ${p.nombre}`}
-                          value={nnElegido}
-                          onChange={(e) =>
-                            setSeleccionNNPorShell((prev) => ({ ...prev, [p.codigo]: e.target.value }))
-                          }
-                        >
-                          <option value="">Automático ({numerosProyectoLibres[0] ?? 'sin libres'})</option>
-                          {numerosProyectoLibres.map((n) => (
-                            <option key={n} value={n}>
-                              {n}
-                            </option>
-                          ))}
-                        </select>
-                        <Boton
-                          variante="primary"
-                          tamano="sm"
-                          disabled={enviando}
-                          onClick={() => asignarProyectoPendiente(p)}
-                        >
-                          Asignar
-                        </Boton>
-                        <Boton
-                          variante="ghost"
-                          tamano="sm"
-                          disabled={enviando}
-                          onClick={() => alternarExclusionShell(p.codigo, p.nombre, true)}
-                        >
-                          No lleva codificación
-                        </Boton>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
+              <span className="config-paso-cta">
+                Revisar permisos
+                <ArrowRight size={14} aria-hidden="true" />
+              </span>
+            </button>
           )}
+        </div>
+      )}
 
+      {/* Detalle debajo del zoom en Paso 2: Explorador Maestro-Detalle de Proyectos y Subproyectos */}
+      {pasoActivo === 'proyectos' && puedeCatalogos && (
+        <div className="config-explorador-card rev" style={estiloEscalon(40)}>
           {proyectosExcluidos.length > 0 && (
-            <div style={{ padding: '10px 18px', borderTop: '1px solid var(--line)' }}>
+            <div style={{ padding: '10px 18px', borderBottom: '1px solid var(--line)', background: 'var(--mod-tint)' }}>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
                 onClick={() => setMostrarExcluidos((v) => !v)}
               >
-                {mostrarExcluidos ? 'Ocultar' : 'Ver'} proyectos del Shell sin codificación ({proyectosExcluidos.length})
+                {mostrarExcluidos ? 'Ocultar' : 'Ver'} proyectos del Shell marcados sin codificación (
+                {proyectosExcluidos.length})
               </button>
               {mostrarExcluidos && (
                 <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
@@ -1090,14 +1581,14 @@ export function ConfiguracionPage({
           )}
 
           <div className="config-maestro-detalle">
-            {/* Panel izquierdo: Proyectos */}
+            {/* Izquierda: Lista de Proyectos */}
             <div className="config-panel-proyectos">
               <div className="buscador-bar">
-                <div className="search-protagonista" style={{ maxWidth: 260 }}>
+                <div className="search-protagonista" style={{ maxWidth: 290 }}>
                   <Search size={15} aria-hidden="true" />
                   <input
                     type="search"
-                    placeholder="Buscar proyecto…"
+                    placeholder="Buscar proyecto por NN o nombre…"
                     value={busquedaProy}
                     onChange={(e) => setBusquedaProy(e.target.value)}
                   />
@@ -1107,68 +1598,10 @@ export function ConfiguracionPage({
                     </button>
                   )}
                 </div>
-                <Boton variante="secondary" tamano="sm" onClick={() => setMostrarNuevoProy((v) => !v)}>
-                  <Plus size={14} aria-hidden="true" />
-                  Nuevo manual
-                </Boton>
+                <span className="tenue" style={{ fontSize: 12.5 }}>
+                  Clic en una fila para ver sus subproyectos y reflejarlo arriba
+                </span>
               </div>
-
-              {mostrarNuevoProy && (
-                <form onSubmit={agregarProyectoManual} className="esquema-nuevo-form">
-                  <div className="filtros-avanzados" style={{ padding: 0, border: 0, background: 'transparent' }}>
-                    <label className="field">
-                      <span className="field-label">NN</span>
-                      <input
-                        type="text"
-                        placeholder="Ej. 01"
-                        maxLength={2}
-                        value={nuevoProyCodigo}
-                        onChange={(e) => setNuevoProyCodigo(e.target.value.replace(/\D/g, '').slice(0, 2))}
-                        required
-                      />
-                    </label>
-                    <label className="field">
-                      <span className="field-label">Nombre</span>
-                      <input
-                        type="text"
-                        placeholder="Ej. Planta Norte"
-                        value={nuevoProyNombre}
-                        onChange={(e) => setNuevoProyNombre(e.target.value)}
-                        required
-                      />
-                    </label>
-                    <label className="field">
-                      <span className="field-label">Proyecto Shell (opcional)</span>
-                      {proyectosShellDisponibles.length > 0 ? (
-                        <select value={nuevoProyShell} onChange={(e) => setNuevoProyShell(e.target.value)}>
-                          <option value="">Sin vincular</option>
-                          {proyectosShellDisponibles.map((o) => (
-                            <option key={o.codigo} value={o.codigo}>
-                              {o.nombre}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <input
-                          type="text"
-                          placeholder="Código Shell"
-                          value={nuevoProyShell}
-                          onChange={(e) => setNuevoProyShell(e.target.value.toUpperCase())}
-                        />
-                      )}
-                    </label>
-                    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
-                      <Boton type="submit" variante="primary" tamano="sm" cargando={enviando}>
-                        <Save size={14} aria-hidden="true" />
-                        Guardar
-                      </Boton>
-                      <Boton type="button" variante="ghost" tamano="sm" onClick={() => setMostrarNuevoProy(false)}>
-                        Cancelar
-                      </Boton>
-                    </div>
-                  </div>
-                </form>
-              )}
 
               <div className="table-wrap table-clean-wrap">
                 <table className="table">
@@ -1291,7 +1724,12 @@ export function ConfiguracionPage({
                               <div className="celda-acciones" style={{ justifyContent: 'flex-end' }}>
                                 {enEdicion ? (
                                   <>
-                                    <Boton variante="primary" tamano="sm" disabled={enviando} onClick={() => guardarEdicion(s)}>
+                                    <Boton
+                                      variante="primary"
+                                      tamano="sm"
+                                      disabled={enviando}
+                                      onClick={() => guardarEdicion(s)}
+                                    >
                                       <Check aria-hidden="true" />
                                     </Boton>
                                     <Boton variante="ghost" tamano="sm" onClick={() => setEditandoId(null)}>
@@ -1324,73 +1762,34 @@ export function ConfiguracionPage({
               </div>
             </div>
 
-            {/* Panel derecho: Subproyectos del proyecto seleccionado */}
+            {/* Derecha: Subproyectos del proyecto seleccionado */}
             <div className="config-panel-subproyectos">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                 <div>
                   <h3 className="panel-titulo" style={{ fontSize: 15 }}>
-                    Subproyectos de {proyectoSeleccionado ? `${proyectoSeleccionado.codigo} · ${proyectoSeleccionado.nombre}` : '—'}
+                    Subproyectos de{' '}
+                    {proyectoSeleccionado ? `${proyectoSeleccionado.codigo} · ${proyectoSeleccionado.nombre}` : '—'}
                   </h3>
                   <p className="tenue" style={{ margin: '2px 0 0', fontSize: 12.5 }}>
                     {proyectoSeleccionado?.codigo === '00'
                       ? 'Los subproyectos globales (como 0) aplican en todos los proyectos.'
-                      : 'Incluye el base global (0) más los frentes específicos de este proyecto.'}
+                      : 'Haz clic en un frente para previsualizarlo en el zoom superior.'}
                   </p>
                 </div>
-                {proyectoSeleccionado && (
-                  <Boton variante="primary" tamano="sm" onClick={() => setMostrarNuevoSub((v) => !v)}>
+                {proyectoSeleccionado && modoProyEfectivo !== 'subproyecto' && (
+                  <Boton
+                    variante="secondary"
+                    tamano="sm"
+                    onClick={() => {
+                      setEligioModoProy(true)
+                      setModoFormProy('subproyecto')
+                    }}
+                  >
                     <Plus size={14} aria-hidden="true" />
-                    Agregar
+                    Nuevo frente
                   </Boton>
                 )}
               </div>
-
-              {mostrarNuevoSub && proyectoSeleccionado && (
-                <form
-                  onSubmit={agregarSubproyectoAlProyecto}
-                  style={{
-                    display: 'grid',
-                    gap: 10,
-                    padding: 12,
-                    borderRadius: 'var(--r-sm)',
-                    border: '1px solid var(--line)',
-                    background: 'var(--surface)',
-                  }}
-                >
-                  <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr', gap: 8 }}>
-                    <label className="field">
-                      <span className="field-label">Letra (S)</span>
-                      <input
-                        type="text"
-                        placeholder="Ej. A"
-                        maxLength={2}
-                        value={nuevoSubCodigo}
-                        onChange={(e) => setNuevoSubCodigo(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 2))}
-                        required
-                      />
-                    </label>
-                    <label className="field">
-                      <span className="field-label">Nombre del frente / subproyecto</span>
-                      <input
-                        type="text"
-                        placeholder="Ej. Planta Norte"
-                        value={nuevoSubNombre}
-                        onChange={(e) => setNuevoSubNombre(e.target.value)}
-                        required
-                      />
-                    </label>
-                  </div>
-                  <div className="fila-botones">
-                    <Boton type="submit" variante="primary" tamano="sm" cargando={enviando}>
-                      <Save size={14} aria-hidden="true" />
-                      Guardar subproyecto
-                    </Boton>
-                    <Boton type="button" variante="ghost" tamano="sm" onClick={() => setMostrarNuevoSub(false)}>
-                      Cancelar
-                    </Boton>
-                  </div>
-                </form>
-              )}
 
               <div style={{ display: 'grid', gap: 8 }}>
                 {subproyectosDelProyecto.map((sub) => {
@@ -1416,8 +1815,10 @@ export function ConfiguracionPage({
                           />
                         ) : (
                           <div style={{ minWidth: 0 }}>
-                            <div style={{ fontWeight: 500 }}>{sub.nombre}</div>
-                            <small className="tenue">{esGlobal ? 'Global (aplica a todos)' : `Exclusivo de ${sub.proyecto_codigo}`}</small>
+                            <div style={{ fontWeight: 600, fontSize: 13.5 }}>{sub.nombre}</div>
+                            <small className="tenue">
+                              {esGlobal ? 'Global (aplica a todos)' : `Exclusivo de NN ${sub.proyecto_codigo}`}
+                            </small>
                           </div>
                         )}
                       </div>
@@ -1425,7 +1826,12 @@ export function ConfiguracionPage({
                       <div className="celda-acciones" onClick={(e) => e.stopPropagation()}>
                         {enEdicionSub ? (
                           <>
-                            <Boton variante="primary" tamano="sm" disabled={enviando} onClick={() => guardarEdicion(sub)}>
+                            <Boton
+                              variante="primary"
+                              tamano="sm"
+                              disabled={enviando}
+                              onClick={() => guardarEdicion(sub)}
+                            >
                               <Check aria-hidden="true" />
                             </Boton>
                             <Boton variante="ghost" tamano="sm" onClick={() => setEditandoId(null)}>
@@ -1473,172 +1879,11 @@ export function ConfiguracionPage({
         </div>
       )}
 
-      {/* Paso 3: Catálogos técnicos base (DEPT / DISC / TIPO) */}
+      {/* Detalle debajo del zoom en Paso 3: Tabla interactiva del catálogo técnico activo */}
       {pasoActivo === 'catalogos' && puedeCatalogos && (
-        <div className="surface-clean">
-          <div className="config-cat-top">
-            <div className="nav-subtabs" role="tablist">
-              {TIPOS_TECNICOS_ORDEN.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  role="tab"
-                  aria-selected={tipoTecnico === t}
-                  className={`chip ${tipoTecnico === t ? 'is-on' : ''}`}
-                  onClick={() => {
-                    setTipoTecnico(t)
-                    setPagina(1)
-                    setEditandoId(null)
-                    setBusquedaTec('')
-                    setMenuMasAbierto(false)
-                  }}
-                >
-                  {TIPOS_TECNICOS_INFO[t].titulo}
-                  <span className="chip-cuenta">{(catalogos?.[t] ?? []).filter((s) => s.activo).length}</span>
-                </button>
-              ))}
-            </div>
-
-            <div className="fila-botones" style={{ position: 'relative' }}>
-              {totalCatalogo === 0 && (
-                <Boton variante="secondary" tamano="sm" cargando={enviando} onClick={sembrarPlantilla}>
-                  <Database size={15} aria-hidden="true" />
-                  Cargar plantilla original
-                </Boton>
-              )}
-              <Boton variante="primary" tamano="sm" onClick={() => setMostrarFormNuevoTec((v) => !v)}>
-                <Plus size={15} aria-hidden="true" />
-                Nuevo
-              </Boton>
-              <Boton
-                variante="ghost"
-                tamano="sm"
-                aria-label="Más opciones"
-                aria-expanded={menuMasAbierto}
-                onClick={() => setMenuMasAbierto((v) => !v)}
-              >
-                <MoreHorizontal size={16} aria-hidden="true" />
-              </Boton>
-              {menuMasAbierto && (
-                <div className="config-menu-mas" role="menu">
-                  {ultimoReversible && (
-                    <button
-                      type="button"
-                      className="config-menu-item"
-                      disabled={enviando}
-                      onClick={() => {
-                        setMenuMasAbierto(false)
-                        void deshacerUltimo()
-                      }}
-                    >
-                      <RotateCcw size={14} aria-hidden="true" />
-                      Deshacer último cambio
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="config-menu-item"
-                    onClick={() => {
-                      setMenuMasAbierto(false)
-                      setModalHistorial(true)
-                    }}
-                  >
-                    <History size={14} aria-hidden="true" />
-                    Ver historial de cambios
-                  </button>
-                  {totalCatalogo > 0 && (
-                    <>
-                      <button
-                        type="button"
-                        className="config-menu-item"
-                        disabled={enviando}
-                        onClick={() => {
-                          setMenuMasAbierto(false)
-                          void ejecutarLoteTecnico('activar_todos')
-                        }}
-                      >
-                        <Check size={14} aria-hidden="true" />
-                        Activar todos en esta pestaña
-                      </button>
-                      <button
-                        type="button"
-                        className="config-menu-item"
-                        disabled={enviando}
-                        onClick={() => {
-                          setMenuMasAbierto(false)
-                          setModalReset(true)
-                        }}
-                      >
-                        <RefreshCw size={14} aria-hidden="true" />
-                        Restaurar plantilla original
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {mostrarFormNuevoTec && (
-            <form onSubmit={agregarSegmentoTecnico} className="esquema-nuevo-form">
-              <div className="filtros-avanzados" style={{ padding: 0, border: 0, background: 'transparent' }}>
-                <label className="field">
-                  <span className="field-label">Código</span>
-                  <input
-                    type="text"
-                    placeholder={`Ej. ${infoTec.ejCod}`}
-                    value={nuevoTecCodigo}
-                    onChange={(e) => setNuevoTecCodigo(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))}
-                    required
-                  />
-                </label>
-                <label className="field">
-                  <span className="field-label">Nombre</span>
-                  <input
-                    type="text"
-                    placeholder={`Ej. ${infoTec.ejNom}`}
-                    value={nuevoTecNombre}
-                    onChange={(e) => setNuevoTecNombre(e.target.value)}
-                    required
-                  />
-                </label>
-                {tipoTecnico === 'disciplina' && (
-                  <label className="field">
-                    <span className="field-label">Disciplina del Shell (opcional)</span>
-                    {disciplinasShellDisponibles.length > 0 ? (
-                      <select value={nuevoTecShell} onChange={(e) => setNuevoTecShell(e.target.value)}>
-                        <option value="">Sin vincular</option>
-                        {disciplinasShellDisponibles.map((o) => (
-                          <option key={o.codigo} value={o.codigo}>
-                            {o.nombre}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        type="text"
-                        placeholder="Código Shell (ej. CIV)"
-                        value={nuevoTecShell}
-                        onChange={(e) => setNuevoTecShell(e.target.value.toUpperCase())}
-                      />
-                    )}
-                  </label>
-                )}
-                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
-                  <Boton type="submit" variante="primary" tamano="sm" cargando={enviando}>
-                    <Save size={14} aria-hidden="true" />
-                    Guardar
-                  </Boton>
-                  <Boton type="button" variante="ghost" tamano="sm" onClick={() => setMostrarFormNuevoTec(false)}>
-                    Cancelar
-                  </Boton>
-                </div>
-              </div>
-            </form>
-          )}
-
-          <div className="buscador-bar" style={{ borderTop: '1px solid var(--line)' }}>
-            <div className="search-protagonista" style={{ maxWidth: 320 }}>
+        <div className="config-explorador-card rev" style={estiloEscalon(40)}>
+          <div className="buscador-bar">
+            <div className="search-protagonista" style={{ maxWidth: 340 }}>
               <Search size={15} aria-hidden="true" />
               <input
                 type="search"
@@ -1694,8 +1939,19 @@ export function ConfiguracionPage({
                   visiblesTecnicos.map((s) => {
                     const enEdicion = editandoId === s.id
                     const origen = estadoRespectoOriginal(s)
+                    const enFocoPreview = previewTecMap[tipoTecnico] === s.codigo
                     return (
-                      <tr key={s.id} className={!s.activo ? 'fila-inactiva' : undefined}>
+                      <tr
+                        key={s.id}
+                        className={[
+                          !s.activo ? 'fila-inactiva' : '',
+                          enFocoPreview ? 'fila-proyecto-seleccionada' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        onClick={() => setPreviewTecMap((prev) => ({ ...prev, [tipoTecnico]: s.codigo }))}
+                        style={{ cursor: 'pointer' }}
+                      >
                         <td>
                           <div className="celda-codigo">
                             <span className="codigo-texto">{s.codigo}</span>
@@ -1708,6 +1964,7 @@ export function ConfiguracionPage({
                               type="text"
                               className="input-inline"
                               value={editNombre}
+                              onClick={(e) => e.stopPropagation()}
                               onChange={(e) => setEditNombre(e.target.value)}
                               autoFocus
                             />
@@ -1716,7 +1973,7 @@ export function ConfiguracionPage({
                           )}
                         </td>
                         {tipoTecnico === 'disciplina' && (
-                          <td>
+                          <td onClick={(e) => e.stopPropagation()}>
                             {enEdicion ? (
                               disciplinasShellDisponibles.length > 0 ? (
                                 <select
@@ -1747,7 +2004,7 @@ export function ConfiguracionPage({
                             )}
                           </td>
                         )}
-                        <td>
+                        <td onClick={(e) => e.stopPropagation()}>
                           <button
                             type="button"
                             className={`tag-toggle ${s.activo ? 'is-on' : 'is-off'}`}
@@ -1758,11 +2015,16 @@ export function ConfiguracionPage({
                             {s.activo ? 'Activo' : 'Inactivo'}
                           </button>
                         </td>
-                        <td className="num">
+                        <td className="num" onClick={(e) => e.stopPropagation()}>
                           <div className="celda-acciones" style={{ justifyContent: 'flex-end' }}>
                             {enEdicion ? (
                               <>
-                                <Boton variante="primary" tamano="sm" disabled={enviando} onClick={() => guardarEdicion(s)}>
+                                <Boton
+                                  variante="primary"
+                                  tamano="sm"
+                                  disabled={enviando}
+                                  onClick={() => guardarEdicion(s)}
+                                >
                                   <Check aria-hidden="true" />
                                   Guardar
                                 </Boton>
@@ -1820,7 +2082,12 @@ export function ConfiguracionPage({
                 {segmentosTecnicosFiltrados.length} elementos en {infoTec.titulo.toLowerCase()}
               </span>
               <div className="fila-botones">
-                <Boton variante="ghost" tamano="sm" disabled={paginaSegura <= 1} onClick={() => setPagina((p) => p - 1)}>
+                <Boton
+                  variante="ghost"
+                  tamano="sm"
+                  disabled={paginaSegura <= 1}
+                  onClick={() => setPagina((p) => p - 1)}
+                >
                   <ChevronLeft aria-hidden="true" />
                   Anterior
                 </Boton>
@@ -1845,42 +2112,54 @@ export function ConfiguracionPage({
       {/* Paso 4: Acceso y Shell */}
       {pasoActivo === 'acceso' && puedeAcceso && (
         <div style={{ display: 'grid', gap: 16 }}>
-          <div className="surface-clean" style={{ padding: 22 }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
-              <span className="icon-badge">
-                <Shield aria-hidden="true" />
-              </span>
-              <div style={{ display: 'grid', gap: 8 }}>
-                <h2 className="panel-titulo">Roles y permisos</h2>
-                <p className="tenue">
-                  Los roles (<code>administrador</code>, <code>aprobador</code>, <code>generador</code>,{' '}
-                  <code>consulta</code>) se asignan desde la consola central de Cereipo Shell.
-                </p>
-                {origenShell && (
-                  <div>
-                    <a
-                      className="btn btn-secondary btn-sm"
-                      href={`${origenShell}/administracion/`}
-                      target="_top"
-                      rel="noreferrer"
-                    >
-                      Abrir consola del Shell
-                      <ExternalLink aria-hidden="true" />
-                    </a>
-                  </div>
-                )}
-              </div>
+          <TarjetaFormulario
+            className="rev"
+            icono={<Shield size={18} />}
+            titulo="Roles y permisos federados"
+            subtitulo="La asignación de roles vive centralizada en Cereipo Shell."
+            estado={
+              puedeCatalogos ? (
+                <Boton variante="ghost" tamano="sm" onClick={() => setPasoActivo(null)}>
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  Volver al código completo
+                </Boton>
+              ) : undefined
+            }
+          >
+            <div className="form-col-compacta">
+              <p className="tenue" style={{ margin: 0, fontSize: 13.5 }}>
+                Los roles (<code>administrador</code>, <code>aprobador</code>, <code>generador</code>,{' '}
+                <code>consulta</code>) y los administradores de organización se gestionan desde la consola de Accesos y
+                roles en Cereipo Shell.
+              </p>
+              {origenShell && (
+                <div>
+                  <a
+                    className="btn btn-secondary btn-sm"
+                    href={`${origenShell}/administracion/`}
+                    target="_top"
+                    rel="noreferrer"
+                  >
+                    Abrir consola del Shell
+                    <ExternalLink size={14} aria-hidden="true" />
+                  </a>
+                </div>
+              )}
             </div>
-          </div>
+          </TarjetaFormulario>
 
-          <div className="surface-clean" style={{ padding: 22 }}>
-            <h2 className="panel-titulo" style={{ marginBottom: 6 }}>
-              Ámbitos de la organización
-            </h2>
+          <TarjetaFormulario
+            className="rev"
+            icono={<Layers size={18} />}
+            titulo="Ámbitos activos de la organización"
+            subtitulo="Alcance en el que opera el motor de codificación."
+          >
             {ambitos.length === 0 ? (
-              <p className="tenue">Códigos opera a nivel de toda la organización activa.</p>
+              <p className="tenue" style={{ margin: 0, fontSize: 13.5 }}>
+                Códigos opera de manera transversal a nivel de toda la organización activa.
+              </p>
             ) : (
-              <ul style={{ display: 'grid', gap: 8 }}>
+              <ul style={{ display: 'grid', gap: 8, margin: 0, padding: 0, listStyle: 'none' }}>
                 {ambitos.map((a) => (
                   <li key={a.codigo} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <span className="codigo-texto">{a.codigo}</span>
@@ -1889,7 +2168,7 @@ export function ConfiguracionPage({
                 ))}
               </ul>
             )}
-          </div>
+          </TarjetaFormulario>
         </div>
       )}
 

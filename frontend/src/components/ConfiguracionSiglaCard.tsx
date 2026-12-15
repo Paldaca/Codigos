@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, Database, Lock, Save, Sparkles } from 'lucide-react'
+import { ArrowRight, Bell, Database, Hash, Lock, Mail, Minimize2, Save, Sparkles } from 'lucide-react'
 import { useAvisos } from '../context/AvisosContext'
 import { useIdentidad } from '../context/IdentidadContext'
 import { catalogosApi } from '../services/catalogos'
-import { Aviso, Boton, Casilla, Etiqueta } from '../ui/componentes'
+import { Aviso, Boton, CampoEnriquecido, Conmutador, Etiqueta, TarjetaFormulario } from '../ui/componentes'
 
 type ConfiguracionSiglaCardProps = {
   alAbrirAyuda?: () => void
@@ -11,6 +11,7 @@ type ConfiguracionSiglaCardProps = {
   alCambiarSigla?: (sigla: string) => void
   alContinuar?: () => void
   alCerrar?: () => void
+  embebida?: boolean
 }
 
 export function ConfiguracionSiglaCard({
@@ -18,6 +19,7 @@ export function ConfiguracionSiglaCard({
   alCambiarSigla,
   alContinuar,
   alCerrar,
+  embebida = false,
 }: ConfiguracionSiglaCardProps) {
   const { identidad, configOrg, recargarConfigOrg, puede } = useIdentidad()
   const { notificar } = useAvisos()
@@ -80,130 +82,140 @@ export function ConfiguracionSiglaCard({
     }
   }
 
-  return (
-    <div className="card tarjeta-generador">
-      <div className="config-sigla-head">
-        <div>
-          <h2 className="panel-titulo">Sigla de la organización y notificaciones</h2>
-          <p className="seccion-sub">
-            Prefijo alfanumérico (2–10 caracteres) que inicia todos los códigos. Se bloquea al emitir el primero.
-          </p>
-        </div>
-        {bloqueada ? (
-          <Etiqueta tono="muted" punto>
-            Sigla bloqueada en uso
-          </Etiqueta>
-        ) : configOrg?.configurada ? (
-          <Etiqueta tono="ok" punto>
-            Configurada
-          </Etiqueta>
-        ) : (
-          <Etiqueta tono="warn" punto>
-            Pendiente de configurar
-          </Etiqueta>
-        )}
-      </div>
+  const etiquetaEstado = bloqueada ? (
+    <Etiqueta tono="muted" punto>
+      Bloqueada en uso
+    </Etiqueta>
+  ) : configOrg?.configurada ? (
+    <Etiqueta tono="ok" punto>
+      Configurada
+    </Etiqueta>
+  ) : (
+    <Etiqueta tono="warn" punto>
+      Pendiente
+    </Etiqueta>
+  )
 
-      {/* Vista previa en vivo del prefijo */}
-      <div className="sigla-preview-band">
-        <span className="sigla-preview-lbl">
-          <Sparkles size={14} aria-hidden="true" />
-          Vista previa del prefijo:
-        </span>
-        <span className="sigla-preview-code">
-          <mark>{siglaVista}</mark>-{anioCorto}-00-0-IN-G-DOC-001
-        </span>
-      </div>
+  return (
+    <TarjetaFormulario
+      embebida={embebida}
+      icono={<Sparkles size={18} />}
+      titulo="Sigla y notificaciones"
+      subtitulo="Define el prefijo fijo de tu organización y los avisos de emisión manual."
+      estado={etiquetaEstado}
+    >
+      {!embebida && (
+        <div className="sigla-preview-band">
+          <span className="sigla-preview-lbl">
+            <Sparkles size={14} aria-hidden="true" />
+            Vista previa del prefijo:
+          </span>
+          <span className="sigla-preview-code">
+            <mark>{siglaVista}</mark>-{anioCorto}-00-0-IN-G-DOC-001
+          </span>
+        </div>
+      )}
 
       <form
         onSubmit={(e: FormEvent) => {
           e.preventDefault()
           void guardar(false)
         }}
-        className="form-col"
-        style={{ marginTop: 16 }}
+        className="form-col-compacta"
       >
-        <div className="rejilla-segmentos">
-          <label className="field">
-            <span className="field-label">
-              {bloqueada && <Lock size={13} aria-hidden="true" />}
-              Sigla de organización (2–10 caracteres)
-            </span>
-            <input
-              type="text"
-              value={sigla}
-              onChange={(e) => {
-                const limpia = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10)
-                setSigla(limpia)
-                alCambiarSigla?.(limpia)
-              }}
-              disabled={!puedeAdministrar || bloqueada}
-              placeholder="Ej. PAL, CER, ING"
-              maxLength={10}
-              required
-            />
-          </label>
+        <div className="rejilla-campos-compacta">
+          <CampoEnriquecido
+            type="text"
+            etiqueta="Sigla de organización"
+            pista={bloqueada ? 'Inmutable' : '2–10 caracteres'}
+            icono={bloqueada ? <Lock size={15} /> : <Hash size={15} />}
+            contadorMax={10}
+            monoespaciado
+            value={sigla}
+            onChange={(e) => {
+              const limpia = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10)
+              setSigla(limpia)
+              alCambiarSigla?.(limpia)
+            }}
+            disabled={!puedeAdministrar || bloqueada}
+            placeholder="Ej. PAL, CER, ING"
+            maxLength={10}
+            required
+            ayuda={
+              bloqueada
+                ? `La sigla ${configOrg?.sigla ?? ''} ya tiene códigos emitidos.`
+                : 'Se bloquea automáticamente tras emitir el primer código.'
+            }
+          />
 
-          <label className="field">
-            <span className="field-label">Correo de notificación (opcional)</span>
-            <input
-              type="email"
-              value={correo}
-              onChange={(e) => setCorreo(e.target.value)}
-              disabled={!puedeAdministrar}
-              placeholder="control@organizacion.com"
-            />
-          </label>
+          <CampoEnriquecido
+            type="email"
+            etiqueta="Correo de notificación"
+            pista="Opcional"
+            icono={<Mail size={15} />}
+            value={correo}
+            onChange={(e) => setCorreo(e.target.value)}
+            disabled={!puedeAdministrar}
+            placeholder="control@organizacion.com"
+            ayuda="Buzón que recibe constancia de nuevas emisiones."
+          />
         </div>
 
-        <Casilla
+        <Conmutador
           checked={notificarCorreo}
           disabled={!puedeAdministrar}
-          onChange={(e) => setNotificarCorreo(e.target.checked)}
-        >
-          Enviar aviso por correo al confirmar códigos manuales
-        </Casilla>
-
-        {bloqueada && (
-          <Aviso tono="muted">
-            La sigla <code>{configOrg?.sigla}</code> ya tiene códigos emitidos, por lo que no puede modificarse. El
-            correo de notificación sigue siendo editable.
-          </Aviso>
-        )}
+          onChange={setNotificarCorreo}
+          icono={<Bell size={16} />}
+          titulo="Enviar aviso por correo al confirmar códigos manuales"
+          descripcion="Incluye el desglose de proyecto, subproyecto, disciplina y responsable."
+        />
 
         {error && <Aviso tono="error">{error}</Aviso>}
 
         {puedeAdministrar && (
-          <div className="fila-botones">
-            <Boton type="submit" variante="primary" tamano="sm" cargando={enviando} disabled={enviando}>
-              <Save aria-hidden="true" />
-              {enviando ? 'Guardando…' : 'Guardar configuración'}
-            </Boton>
-            {alContinuar && (
+          <div className="form-acciones-pastel">
+            <div className="fila-botones">
+              <Boton type="submit" variante="primary" tamano="sm" cargando={enviando} disabled={enviando}>
+                <Save size={14} aria-hidden="true" />
+                {enviando ? 'Guardando…' : 'Guardar'}
+              </Boton>
+              {alContinuar && (
+                <Boton
+                  type="button"
+                  variante="secondary"
+                  tamano="sm"
+                  cargando={enviando}
+                  disabled={enviando}
+                  onClick={() => void guardar(true)}
+                >
+                  Guardar y configurar Proyectos
+                  <ArrowRight className="btn-flecha" size={14} aria-hidden="true" />
+                </Boton>
+              )}
+            </div>
+
+            <div className="fila-botones">
               <Boton
                 type="button"
-                variante="secondary"
+                variante="ghost"
                 tamano="sm"
-                cargando={enviando}
-                disabled={enviando}
-                onClick={() => void guardar(true)}
+                cargando={sembrando}
+                disabled={sembrando}
+                onClick={sembrar}
               >
-                Guardar y pasar a Proyectos
-                <ArrowRight className="btn-flecha" aria-hidden="true" />
+                <Database size={14} aria-hidden="true" />
+                {sembrando ? 'Cargando…' : 'Catálogo base'}
               </Boton>
-            )}
-            <Boton type="button" variante="ghost" tamano="sm" cargando={sembrando} disabled={sembrando} onClick={sembrar}>
-              <Database aria-hidden="true" />
-              {sembrando ? 'Cargando…' : 'Cargar catálogo estándar'}
-            </Boton>
-            {alCerrar && (
-              <Boton type="button" variante="ghost" tamano="sm" disabled={enviando} onClick={alCerrar}>
-                Cerrar y ver código completo
-              </Boton>
-            )}
+              {alCerrar && !embebida && (
+                <Boton type="button" variante="ghost" tamano="sm" disabled={enviando} onClick={alCerrar}>
+                  <Minimize2 size={14} aria-hidden="true" />
+                  Alejar vista
+                </Boton>
+              )}
+            </div>
           </div>
         )}
       </form>
-    </div>
+    </TarjetaFormulario>
   )
 }
