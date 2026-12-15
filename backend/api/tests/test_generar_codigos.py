@@ -295,3 +295,28 @@ class ApiServicioGenerarCodigosTests(TestCase):
             res = r_gen.json()["resultados"][0]
             self.assertEqual(res["codigo"], f"PAL-{aa}-14-0-IN-C-PLA-001")
             self.assertEqual(res["etiquetas"]["proyecto"], "Planta Norte")
+
+    def test_disciplina_shell_multiple_equivalencia_opcional(self):
+        with con_organizacion("100"):
+            crear_o_actualizar_segmento(
+                tipo="disciplina",
+                codigo="C",
+                nombre="Civil y Estructural",
+                codigo_shell="CIV,EST",
+            )
+        with servicio_simulado(self.auths):
+            r = self._post_firmado(
+                "/api/servicios/generar-codigos/previsualizar/",
+                {
+                    "items": [
+                        {
+                            "numero_proyecto": "14",
+                            "departamento": "IN",
+                            "disciplina_shell": "EST",
+                            "tipo_documento": "PLA",
+                        }
+                    ]
+                },
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("-IN-C-PLA-001", r.json()["previsualizaciones"][0]["codigo_tentativo"])

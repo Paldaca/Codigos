@@ -1336,7 +1336,7 @@ export function ConfiguracionPage({
               <label className="field-select-rich">
                 <span className="field-rich-top">
                   <span className="field-rich-label">Disciplina equivalente en Cereipo Shell</span>
-                  <span className="field-rich-pista">Opcional</span>
+                  <span className="field-rich-pista">Opcional (solo si aplica a personal)</span>
                 </span>
                 {disciplinasShellDisponibles.length > 0 ? (
                   <select value={nuevoTecShell} onChange={(e) => setNuevoTecShell(e.target.value)}>
@@ -1351,7 +1351,7 @@ export function ConfiguracionPage({
                   <input
                     type="text"
                     className="input-inline"
-                    placeholder="Código Shell (ej. CIV)"
+                    placeholder="Ej. CIV o CIV,EST (opcional)"
                     value={nuevoTecShell}
                     onChange={(e) => setNuevoTecShell(e.target.value.toUpperCase())}
                   />

@@ -775,6 +775,12 @@ def validar_y_resolver_segmentos(
         seg_disc = activos.filter(tipo=CatalogoSegmento.Tipo.DISCIPLINA, codigo=disc_cod).first()
     elif disc_shell:
         seg_disc = activos.filter(tipo=CatalogoSegmento.Tipo.DISCIPLINA, codigo_shell__iexact=disc_shell).first()
+        if seg_disc is None:
+            for candidato in activos.filter(tipo=CatalogoSegmento.Tipo.DISCIPLINA).exclude(codigo_shell=""):
+                equivalentes = {p.strip().upper() for p in candidato.codigo_shell.split(",") if p.strip()}
+                if disc_shell in equivalentes:
+                    seg_disc = candidato
+                    break
     else:
         seg_disc = None
 
